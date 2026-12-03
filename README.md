@@ -16,7 +16,8 @@ It runs as an installable PWA, and the same build is packaged as an Android app 
 | Monthly & yearly reports, 12-month chart, breakdown by category | done |
 | JSON backup export (share sheet/download) and validated import | done |
 | Inbox: paste text or share from any app → Claude saves clear transactions automatically (undo for 7 days), unclear ones wait for review | done |
-| Camera photos of receipts (one movement with the total) from Home or the image screen | done |
+| Camera photos of receipts (one movement with the total): in-app camera from Home or the "Take a photo" app-icon shortcut | done |
+| App-icon shortcuts (long-press the icon, or drag to the home screen): Take a photo, Voice, New expense, New income, Screenshot | done |
 | Screenshots: Home button, app-icon shortcut, inbox, paste, or Share → Dime Box from the gallery; every row in each is read (duplicates go to review, no category → Other) | done |
 | Voice entry: mic button on Home or the app-icon shortcut (drag it to the home screen) | done |
 | Keypad calculator (+ − × ÷) when entering amounts | done |

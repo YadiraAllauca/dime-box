@@ -3,6 +3,7 @@ import { AccountForm } from '@/features/accounts/AccountForm'
 import { AccountsPage } from '@/features/accounts/AccountsPage'
 import { BudgetsPage } from '@/features/budgets/BudgetsPage'
 import { CapturePage, ShareTargetPage } from '@/features/capture/CapturePage'
+import { PhotoPage } from '@/features/screenshot/PhotoPage'
 import { ScreenshotPage } from '@/features/screenshot/ScreenshotPage'
 import { VoicePage } from '@/features/voice/VoicePage'
 import { CategoriesPage } from '@/features/categories/CategoriesPage'
@@ -30,6 +31,7 @@ export const router = createBrowserRouter([
       { path: 'capture', element: <CapturePage /> },
       { path: 'capture/share', element: <ShareTargetPage /> },
       { path: 'voice', element: <VoicePage /> },
+      { path: 'photo', element: <PhotoPage /> },
       { path: 'screenshot', element: <ScreenshotPage /> },
       { path: 'screenshot/:id', element: <ScreenshotPage /> },
       { path: 'settings', element: <SettingsPage /> },

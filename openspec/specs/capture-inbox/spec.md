@@ -105,3 +105,10 @@ Home and the image screen SHALL offer "Take a photo", which opens the camera dir
 - **WHEN** the user takes a photo of a supermarket receipt totalling 86.40
 - **THEN** one expense of 86.40 is recorded and shown with Undo
 
+### Requirement: In-app camera
+The app SHALL offer a camera screen that starts the rear camera as soon as it opens, without an extra tap, and records the frame when the shutter button is pressed. That frame SHALL be processed as a photo capture, and the result screen SHALL follow. When camera access is unavailable, the screen SHALL offer the system camera through a button instead.
+
+#### Scenario: From the shortcut
+- **WHEN** the user picks "Take a photo" from the app icon menu
+- **THEN** the camera viewfinder is already showing, and one tap on the shutter records the receipt
+

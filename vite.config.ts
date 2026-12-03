@@ -43,11 +43,13 @@ export default defineConfig({
             files: [{ name: 'image', accept: ['image/*', '.png', '.jpg', '.jpeg', '.webp'] }],
           },
         },
+        // Android shows about four, in this order.
         shortcuts: [
-          { name: 'New expense', url: '/new?type=expense' },
-          { name: 'New income', url: '/new?type=income' },
-          { name: 'Voice entry', short_name: 'Voice', url: '/voice' },
-          { name: 'Photo or screenshot', short_name: 'Photo', url: '/screenshot' },
+          { name: 'Take a photo', short_name: 'Photo', url: '/photo', icons: [{ src: '/icons/shortcut-photo.png', sizes: '192x192', type: 'image/png' }] },
+          { name: 'Voice entry', short_name: 'Voice', url: '/voice', icons: [{ src: '/icons/shortcut-voice.png', sizes: '192x192', type: 'image/png' }] },
+          { name: 'New expense', short_name: 'Expense', url: '/new?type=expense', icons: [{ src: '/icons/shortcut-expense.png', sizes: '192x192', type: 'image/png' }] },
+          { name: 'New income', short_name: 'Income', url: '/new?type=income', icons: [{ src: '/icons/shortcut-income.png', sizes: '192x192', type: 'image/png' }] },
+          { name: 'Screenshot', short_name: 'Screenshot', url: '/screenshot', icons: [{ src: '/icons/shortcut-screenshot.png', sizes: '192x192', type: 'image/png' }] },
         ],
       },
       workbox: {
