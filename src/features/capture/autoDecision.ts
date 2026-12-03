@@ -21,6 +21,8 @@ export function autoDecision(
     accounts: readonly Account[]
     categories: readonly Category[]
     defaultAccountId?: string | undefined
+    /** "Other" category per kind, used when none was identified. */
+    fallbackCategoryIds?: Partial<Record<'income' | 'expense', string>>
     /** Nearby transactions, for the duplicate guard. */
     existing?: readonly Pick<Transaction, 'type' | 'amount' | 'date'>[]
   },
@@ -45,8 +47,9 @@ export function autoDecision(
     return { action: 'save', input: { type: 'transfer', amount: s.amount, accountId: from.id, toAccountId: to.id, date } }
   }
 
-  const category = s.categoryId ? ctx.categories.find((c) => c.id === s.categoryId && !c.archived) : undefined
-  if (!category || category.kind !== s.type) return { action: 'review', reason: 'No category' }
+  const usable = (id: string | undefined) => (id ? ctx.categories.find((c) => c.id === id && !c.archived && c.kind === s.type) : undefined)
+  const category = usable(s.categoryId) ?? usable(ctx.fallbackCategoryIds?.[s.type])
+  if (!category) return { action: 'review', reason: 'No category' }
 
   const account =
     active.find((a) => a.id === s.accountId) ??
@@ -67,4 +70,11 @@ export function autoDecision(
       date,
     },
   }
+}
+
+/** The active "Other …" category of each kind, by name (seeded as "Other Expense" / "Other Income"). */
+export function otherCategoryIds(categories: readonly Category[]): Partial<Record<'income' | 'expense', string>> {
+  const pick = (kind: 'income' | 'expense') =>
+    categories.find((c) => c.kind === kind && !c.archived && /^other\b/i.test(c.name.trim()))?.id
+  return { income: pick('income'), expense: pick('expense') }
 }

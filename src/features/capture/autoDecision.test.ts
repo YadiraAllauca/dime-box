@@ -1,5 +1,5 @@
 import type { Account, CaptureSuggestion, Category } from '@/domain/types'
-import { autoDecision } from './autoDecision'
+import { autoDecision, otherCategoryIds } from './autoDecision'
 
 const acc = (id: string, archived = false): Account => ({ id, name: id, kind: 'card', currency: 'USD', initialBalance: 0, archived, createdAt: 0 })
 const cat = (id: string, kind: Category['kind']): Category => ({ id, name: id, kind, icon: 'x', archived: false, createdAt: 0 })
@@ -64,5 +64,18 @@ describe('autoDecision', () => {
     expect(autoDecision(s({ type: 'transfer', accountId: 'cash' }), ctx).action).toBe('review')
     expect(autoDecision(s({ type: 'transfer', accountId: 'cash', toAccountId: 'cash' }), ctx).action).toBe('review')
     expect(autoDecision(s({ type: 'transfer', accountId: 'cash', toAccountId: 'old' }), ctx).action).toBe('review')
+  })
+
+  it('falls back to the Other category of the same kind', () => {
+    const withOther = { ...ctx, categories: [...ctx.categories, cat('other-exp', 'expense')], fallbackCategoryIds: { expense: 'other-exp' } }
+    const d = autoDecision(s({ categoryId: undefined }), withOther)
+    expect(d.action === 'save' && d.input.type !== 'transfer' && d.input.categoryId).toBe('other-exp')
+    // An income never lands in an expense fallback.
+    expect(autoDecision(s({ type: 'income', categoryId: undefined }), withOther)).toEqual({ action: 'review', reason: 'No category' })
+  })
+
+  it('finds Other categories by name', () => {
+    const named = (id: string, name: string, kind: Category['kind']): Category => ({ ...cat(id, kind), name })
+    expect(otherCategoryIds([named('a', 'Other Expense', 'expense'), named('b', 'Other Income', 'income'), named('c', 'Others?', 'expense')])).toEqual({ expense: 'a', income: 'b' })
   })
 })

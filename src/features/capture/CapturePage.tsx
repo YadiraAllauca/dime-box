@@ -8,7 +8,9 @@ import { useSettings } from '@/db/settings'
 import { formatMoney, parseAmount } from '@/domain/money'
 import type { CaptureItem } from '@/domain/types'
 import { Button, Empty, Field, inputClass, Screen } from '@/ui/primitives'
+import { Analyzing } from './CaptureOutcome'
 import { imageFromClipboard, prepareImage } from './image'
+import { useClassifying } from './useClassifying'
 import { acceptCapture, classifyCapture, dismissCapture, ingest, ingestImage, undoAutoHandled } from './pipeline'
 
 export function CapturePage() {
@@ -159,6 +161,7 @@ function CaptureCard({ item, hasKey, currency }: { item: CaptureItem; hasKey: bo
   const [amount, setAmount] = useState(s ? (s.amount / 100).toFixed(2) : '')
   const [categoryId, setCategoryId] = useState(s?.categoryId ?? '')
   const [accountId, setAccountId] = useState(s?.accountId ?? '')
+  const analyzing = useClassifying(item.id)
   const [busy, setBusy] = useState(false)
 
   const account = accountId || accounts[0]?.id || ''
@@ -198,7 +201,10 @@ function CaptureCard({ item, hasKey, currency }: { item: CaptureItem; hasKey: bo
       ) : (
         <p className="mt-2 line-clamp-4 text-[15px]">{item.text}</p>
       )}
-
+      {analyzing ? (
+        <Analyzing detail={item.image ? 'Reading every movement in the screenshot' : 'Reading the message'} />
+      ) : (
+        <>
       {item.status === 'failed' && <p className="mt-2 text-sm text-loss">{item.error}</p>}
       {item.reviewReason && item.status === 'suggested' && (
         <p className="mt-2 inline-block rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent-ink">{item.reviewReason}</p>
@@ -238,6 +244,8 @@ function CaptureCard({ item, hasKey, currency }: { item: CaptureItem; hasKey: bo
         </Button>
         <Button variant="gain" className="h-12 px-3" onClick={accept} disabled={!canSave}>Save</Button>
       </div>
+        </>
+      )}
     </article>
   )
 }

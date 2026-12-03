@@ -53,7 +53,8 @@ Rules:
 - Money leaving the user's account is an "expense"; money received is "income"; moving between the user's own accounts is a "transfer".
 - Pick category_id only from the provided list; choose the closest match by meaning, in any language.
 - Use account_id only when the text identifies the account (bank name, card last digits).
-- One input may contain several movements, possibly on different accounts ("25 on lunch with the visa, 10 on a taxi in cash and I got paid 500"): return each one. A single notification is usually one movement.
+- One input may contain several movements, possibly on different accounts ("25 on lunch with the visa, 10 on a taxi in cash and I got paid 500"): return each one as its own item.
+- Screenshots of a bank or wallet app often show a list of movements: return one item per row, every row that is visible, even if there are many. Never return only the first or the most recent, and never merge rows into a total. Skip balances, totals and pending holds that are not movements.
 - Do not guess amounts. A movement without an amount is not a transaction.
 - Resolve relative dates ("yesterday", "on Monday") and dates without a year against today's date.`
 
@@ -108,14 +109,18 @@ export async function extractTransactions(
     'image' in input
       ? [
           { type: 'image', source: { type: 'base64', media_type: input.image.mediaType, data: input.image.data } },
-          { type: 'text', text: `${today}\nThis is a screenshot the user captured. Extract every transaction in it.` },
+          {
+            type: 'text',
+            text: `${today}\nThis is a screenshot the user captured. List every movement visible in it, one item per row, top to bottom. Use each row's own date when shown.`,
+          },
         ]
       : [{ type: 'text', text: `${today}\nCaptured text:\n"""\n${input.text}\n"""` }]
 
   const response = await client.messages.parse({
     model: ctx.model,
     max_tokens: 8192,
-    output_config: { effort: 'low', format: zodOutputFormat(ExtractionSchema) },
+    // Lists in screenshots need a careful row-by-row read; short texts don't.
+    output_config: { effort: 'image' in input ? 'medium' : 'low', format: zodOutputFormat(ExtractionSchema) },
     system,
     messages: [{ role: 'user', content }],
   })

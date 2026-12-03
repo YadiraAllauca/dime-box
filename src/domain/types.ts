@@ -102,6 +102,8 @@ export interface CaptureItem {
   reviewReason?: string
   /** Id of the capture this one was split from (several transactions in one input). */
   groupId?: string
+  /** Position within its group, to keep the order of the source. */
+  groupIndex?: number
   /** Saved or dismissed by auto-save rather than by the user. */
   autoHandled?: boolean
   transactionId?: string

@@ -4,7 +4,7 @@ import { addCapture, addTransaction, deleteTransaction } from '@/db/repo'
 import { getSettings } from '@/db/settings'
 import type { Account, CaptureImage, CaptureItem, CaptureOrigin, CaptureSuggestion, Category, TransactionType } from '@/domain/types'
 import type { Settings } from '@/db/settings'
-import { autoDecision } from './autoDecision'
+import { autoDecision, otherCategoryIds } from './autoDecision'
 
 /**
  * Entry point for every external source (paste, Android share sheet,
@@ -69,6 +69,7 @@ async function applySuggestion(id: string, receivedAt: number, text: string, sug
     accounts: env.accounts,
     categories: env.categories,
     defaultAccountId: env.settings.captureAccountId || undefined,
+    fallbackCategoryIds: otherCategoryIds(env.categories),
     existing,
   })
   if (decision.action === 'save') {
@@ -81,7 +82,31 @@ async function applySuggestion(id: string, receivedAt: number, text: string, sug
   }
 }
 
+// Captures being analyzed right now (in this tab), so screens can show progress.
+const inFlight = new Set<string>()
+const listeners = new Set<() => void>()
+const notify = () => listeners.forEach((l) => l())
+
+export const classifying = {
+  has: (id: string) => inFlight.has(id),
+  subscribe(listener: () => void) {
+    listeners.add(listener)
+    return () => void listeners.delete(listener)
+  },
+}
+
 export async function classifyCapture(id: string): Promise<void> {
+  inFlight.add(id)
+  notify()
+  try {
+    await runClassification(id)
+  } finally {
+    inFlight.delete(id)
+    notify()
+  }
+}
+
+async function runClassification(id: string): Promise<void> {
   const item = await db.captures.get(id)
   if (!item) return
   const [settings, categories, accounts] = await Promise.all([
@@ -113,7 +138,7 @@ export async function classifyCapture(id: string): Promise<void> {
       const text = keepText ? item.text : f.line
       let targetId = id
       if (i === 0) await db.captures.update(id, { text, image: undefined })
-      else targetId = await addCapture({ origin: item.origin, text, receivedAt: item.receivedAt, groupId: id })
+      else targetId = await addCapture({ origin: item.origin, text, receivedAt: item.receivedAt, groupId: id, groupIndex: i })
       await applySuggestion(targetId, item.receivedAt, text, f.suggestion, env)
     }
   } catch (err) {

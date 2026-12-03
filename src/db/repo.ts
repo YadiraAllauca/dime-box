@@ -96,7 +96,7 @@ export async function deleteBudget(id: string): Promise<void> {
 }
 
 export async function addCapture(
-  input: Pick<CaptureItem, 'origin' | 'text' | 'sourceApp' | 'image' | 'groupId'> & { receivedAt?: number },
+  input: Pick<CaptureItem, 'origin' | 'text' | 'sourceApp' | 'image' | 'groupId' | 'groupIndex'> & { receivedAt?: number },
 ): Promise<string> {
   const id = crypto.randomUUID()
   await db.captures.add({ receivedAt: Date.now(), ...input, id, status: 'pending' })

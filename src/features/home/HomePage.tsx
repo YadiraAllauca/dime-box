@@ -1,5 +1,6 @@
 import { format } from 'date-fns'
-import { ArrowDownLeft, ArrowUpRight, Inbox, Mic } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, ImagePlus, Inbox, Loader2, Mic } from 'lucide-react'
+import { useScreenshotPicker } from '@/features/screenshot/useScreenshotPicker'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useBalances, useCaptures, useCategoryMap, useTransactions } from '@/db/hooks'
@@ -22,6 +23,7 @@ export function HomePage() {
   const atRisk = useBudgetProgress().filter((p) => p.status !== 'ok')
   const accountMap = new Map(accounts.map((a) => [a.id, a]))
   const m = totals(monthTxs)
+  const shot = useScreenshotPicker()
   const currency = settings.baseCurrency
   const initial = (settings.displayName || 'D').slice(0, 1).toUpperCase()
 
@@ -32,6 +34,16 @@ export function HomePage() {
           {initial}
         </Link>
         <div className="flex gap-2.5">
+        {shot.input}
+        <button
+          type="button"
+          onClick={shot.open}
+          disabled={shot.preparing}
+          aria-label="Add a screenshot"
+          className="grid size-14 place-items-center rounded-full bg-surface"
+        >
+          {shot.preparing ? <Loader2 className="size-6 animate-spin" /> : <ImagePlus className="size-6" />}
+        </button>
         <Link to="/voice" aria-label="Voice entry" className="grid size-14 place-items-center rounded-full bg-surface">
           <Mic className="size-6" />
         </Link>
