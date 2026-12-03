@@ -4,9 +4,9 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useScreenshotPicker } from '@/features/screenshot/useScreenshotPicker'
 
-export type QuickAddType = 'expense' | 'income'
+export type QuickAddType = 'expense' | 'income' | 'transfer'
 
-/** Bottom sheet opened by the Expense / Income buttons: type it, or let Claude read a photo, screenshot or voice. */
+/** Bottom sheet opened by the Expense / Income / Transfer buttons: type it, or let Claude read a photo, screenshot or voice. */
 export function QuickAddSheet({ type, onClose }: { type: QuickAddType | undefined; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const shot = useScreenshotPicker()
@@ -18,8 +18,9 @@ export function QuickAddSheet({ type, onClose }: { type: QuickAddType | undefine
     if (!type && d.open) d.close()
   }, [type])
 
-  const tone = type === 'income' ? 'bg-gain-soft' : 'bg-accent'
-  const label = type === 'income' ? 'income' : 'expense'
+  const tone = type === 'income' ? 'bg-gain-soft' : type === 'transfer' ? 'bg-gain-tint' : 'bg-accent'
+  const label = type ?? 'expense'
+  const transfer = type === 'transfer'
 
   return (
     <dialog
@@ -40,16 +41,16 @@ export function QuickAddSheet({ type, onClose }: { type: QuickAddType | undefine
         </div>
         <div className="grid grid-cols-2 gap-2.5">
           <Option as="link" to={`/new?type=${type ?? 'expense'}`} className={tone} icon={<Keyboard className="size-6" />} title="Type it" detail="Keypad and calculator" />
-          <Option as="button" onClick={shot.openCamera} disabled={shot.preparing} icon={<Camera className="size-6" />} title="Photo" detail="A receipt or ticket" />
+          <Option as="button" onClick={shot.openCamera} disabled={shot.preparing} icon={<Camera className="size-6" />} title="Photo" detail={transfer ? "A transfer receipt" : "A receipt or ticket"} />
           <Option
             as="button"
             onClick={shot.open}
             disabled={shot.preparing}
             icon={shot.preparing ? <Loader2 className="size-6 animate-spin" /> : <ImagePlus className="size-6" />}
             title="Screenshot"
-            detail="A notification or bank app"
+            detail={transfer ? "A bank transfer" : "A notification or bank app"}
           />
-          <Option as="link" to="/voice" icon={<Mic className="size-6" />} title="Voice" detail="Say it, even several" />
+          <Option as="link" to="/voice" icon={<Mic className="size-6" />} title="Voice" detail={transfer ? "\u201cMoved 100 to savings\u201d" : "Say it, even several"} />
         </div>
         {shot.error && <p role="alert" className="mt-3 text-sm font-medium text-loss">{shot.error}</p>}
       </div>

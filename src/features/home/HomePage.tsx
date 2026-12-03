@@ -1,7 +1,7 @@
 import { format } from 'date-fns'
-import { ArrowDownLeft, ArrowUpRight, Inbox } from 'lucide-react'
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Inbox } from 'lucide-react'
 import { QuickAddSheet, type QuickAddType } from './QuickAddSheet'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useBalances, useCaptures, useCategoryMap, useTransactions } from '@/db/hooks'
 import { useSettings } from '@/db/settings'
@@ -64,19 +64,10 @@ export function HomePage() {
         </Link>
       )}
 
-      <div className="mt-6 grid grid-cols-2 gap-2.5">
-        <button type="button" onClick={() => setAdding('expense')} aria-haspopup="dialog" className="flex h-[72px] items-center gap-3 rounded-full bg-accent p-2 pr-4 text-left font-semibold">
-          <span className="grid size-14 place-items-center rounded-full bg-surface">
-            <ArrowUpRight className="size-6" />
-          </span>
-          Expense
-        </button>
-        <button type="button" onClick={() => setAdding('income')} aria-haspopup="dialog" className="flex h-[72px] items-center gap-3 rounded-full bg-gain-soft p-2 pr-4 text-left font-semibold">
-          <span className="grid size-14 place-items-center rounded-full bg-surface">
-            <ArrowDownLeft className="size-6" />
-          </span>
-          Income
-        </button>
+      <div className="mt-6 grid grid-cols-3 gap-2.5">
+        <QuickAction label="Expense" icon={<ArrowUpRight className="size-6" />} className="bg-accent" onClick={() => setAdding('expense')} />
+        <QuickAction label="Income" icon={<ArrowDownLeft className="size-6" />} className="bg-gain-soft" onClick={() => setAdding('income')} />
+        <QuickAction label="Transfer" icon={<ArrowLeftRight className="size-6" />} className="bg-surface" onClick={() => setAdding('transfer')} />
       </div>
 
       <Link to="/reports" className="mt-3 flex items-center justify-between rounded-tile bg-surface px-5 py-4">
@@ -150,3 +141,17 @@ export function HomePage() {
 }
 
 const round = 'grid size-14 place-items-center rounded-full bg-surface'
+
+function QuickAction({ label, icon, className, onClick }: { label: string; icon: ReactNode; className: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-haspopup="dialog"
+      className={`flex flex-col items-start gap-3 rounded-card p-3 pb-4 text-left font-semibold active:scale-[0.98] ${className}`}
+    >
+      <span className="grid size-12 place-items-center rounded-full bg-paper">{icon}</span>
+      {label}
+    </button>
+  )
+}
