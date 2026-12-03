@@ -60,7 +60,7 @@ export interface Budget {
   createdAt: number
 }
 
-export type CaptureOrigin = 'paste' | 'share' | 'notification' | 'email' | 'voice' | 'screenshot'
+export type CaptureOrigin = 'paste' | 'share' | 'notification' | 'email' | 'voice' | 'screenshot' | 'photo'
 
 /** A downscaled image, kept as base64 so it stores and sends as-is. */
 export interface CaptureImage {

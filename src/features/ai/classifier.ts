@@ -55,6 +55,7 @@ Rules:
 - Use account_id only when the text identifies the account (bank name, card last digits).
 - One input may contain several movements, possibly on different accounts ("25 on lunch with the visa, 10 on a taxi in cash and I got paid 500"): return each one as its own item.
 - Screenshots of a bank or wallet app often show a list of movements: return one item per row, every row that is visible, even if there are many. Never return only the first or the most recent, and never merge rows into a total. Skip balances, totals and pending holds that are not movements.
+- A photo of a purchase receipt, ticket or invoice is ONE movement: use the total paid (after discounts and tax), the merchant and the receipt date. Never return one item per product line.
 - Do not guess amounts. A movement without an amount is not a transaction.
 - Resolve relative dates ("yesterday", "on Monday") and dates without a year against today's date.`
 
@@ -111,7 +112,7 @@ export async function extractTransactions(
           { type: 'image', source: { type: 'base64', media_type: input.image.mediaType, data: input.image.data } },
           {
             type: 'text',
-            text: `${today}\nThis is a screenshot the user captured. List every movement visible in it, one item per row, top to bottom. Use each row's own date when shown.`,
+            text: `${today}\nThis is a screenshot or photo the user captured. If it is a list of movements, return one item per row, top to bottom, using each row's own date. If it is a receipt or invoice, return one item with its total.`,
           },
         ]
       : [{ type: 'text', text: `${today}\nCaptured text:\n"""\n${input.text}\n"""` }]

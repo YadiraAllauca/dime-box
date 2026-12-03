@@ -47,7 +47,7 @@ export default defineConfig({
           { name: 'New expense', url: '/new?type=expense' },
           { name: 'New income', url: '/new?type=income' },
           { name: 'Voice entry', short_name: 'Voice', url: '/voice' },
-          { name: 'Add screenshot', short_name: 'Screenshot', url: '/screenshot' },
+          { name: 'Photo or screenshot', short_name: 'Photo', url: '/screenshot' },
         ],
       },
       workbox: {

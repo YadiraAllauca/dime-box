@@ -1,5 +1,5 @@
 import { format } from 'date-fns'
-import { ArrowDownLeft, ArrowUpRight, ImagePlus, Inbox, Loader2, Mic } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, Camera, ImagePlus, Inbox, Loader2, Mic } from 'lucide-react'
 import { useScreenshotPicker } from '@/features/screenshot/useScreenshotPicker'
 import { useState } from 'react'
 import { Link } from 'react-router'
@@ -33,26 +33,23 @@ export function HomePage() {
         <Link to="/settings" aria-label="Settings" className="grid size-14 place-items-center rounded-full bg-gain-soft text-xl font-bold text-ink">
           {initial}
         </Link>
-        <div className="flex gap-2.5">
+        <div className="flex gap-2">
         {shot.input}
-        <button
-          type="button"
-          onClick={shot.open}
-          disabled={shot.preparing}
-          aria-label="Add a screenshot"
-          className="grid size-14 place-items-center rounded-full bg-surface"
-        >
-          {shot.preparing ? <Loader2 className="size-6 animate-spin" /> : <ImagePlus className="size-6" />}
+        <button type="button" onClick={shot.openCamera} disabled={shot.preparing} aria-label="Take a photo" className={round}>
+          <Camera className="size-5" />
         </button>
-        <Link to="/voice" aria-label="Voice entry" className="grid size-14 place-items-center rounded-full bg-surface">
-          <Mic className="size-6" />
+        <button type="button" onClick={shot.open} disabled={shot.preparing} aria-label="Add a screenshot" className={round}>
+          {shot.preparing ? <Loader2 className="size-5 animate-spin" /> : <ImagePlus className="size-5" />}
+        </button>
+        <Link to="/voice" aria-label="Voice entry" className={round}>
+          <Mic className="size-5" />
         </Link>
         <Link
           to="/capture"
           aria-label={`Inbox, ${pending.length} to review`}
-          className="relative grid size-14 place-items-center rounded-full bg-surface"
+          className={`relative ${round}`}
         >
-          <Inbox className="size-6" />
+          <Inbox className="size-5" />
           {pending.length > 0 && (
             <span className="absolute -top-1.5 -right-1.5 grid min-w-6 place-items-center rounded-full bg-loss px-1.5 text-xs font-bold text-white">
               {pending.length}
@@ -147,3 +144,5 @@ export function HomePage() {
     </div>
   )
 }
+
+const round = 'grid size-12 place-items-center rounded-full bg-surface disabled:opacity-60'

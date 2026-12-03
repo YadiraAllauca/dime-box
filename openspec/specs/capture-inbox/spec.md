@@ -98,3 +98,10 @@ Home SHALL offer a button that opens the image picker directly. After an image i
 - **WHEN** the user taps the screenshot button on Home and picks a bank screenshot
 - **THEN** the result screen lists the saved transactions with Undo
 
+### Requirement: Camera photos
+Home and the image screen SHALL offer "Take a photo", which opens the camera directly. A photo SHALL be processed like a screenshot, with origin `photo`, and the result screen SHALL show the transactions found, with Undo.
+
+#### Scenario: Photo of a receipt
+- **WHEN** the user takes a photo of a supermarket receipt totalling 86.40
+- **THEN** one expense of 86.40 is recorded and shown with Undo
+

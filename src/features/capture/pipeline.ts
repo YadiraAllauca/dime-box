@@ -12,7 +12,7 @@ import { autoDecision, otherCategoryIds } from './autoDecision'
  * dismissed or left for review by `autoDecision()`.
  */
 export const IncomingCaptureSchema = z.object({
-  origin: z.enum(['paste', 'share', 'notification', 'email', 'voice', 'screenshot']),
+  origin: z.enum(['paste', 'share', 'notification', 'email', 'voice', 'screenshot', 'photo']),
   text: z.string().trim().min(3).max(4_000),
   sourceApp: z.string().max(200).optional(),
 })
@@ -41,9 +41,9 @@ export const CaptureImageSchema = z.object({
 })
 
 /** Store a (downscaled) screenshot and classify it when AI is on. */
-export async function ingestImage(image: CaptureImage): Promise<string> {
+export async function ingestImage(image: CaptureImage, origin: 'screenshot' | 'photo' = 'screenshot'): Promise<string> {
   const parsed = CaptureImageSchema.parse(image)
-  const id = await addCapture({ origin: 'screenshot', text: 'Screenshot', image: parsed })
+  const id = await addCapture({ origin, text: origin === 'photo' ? 'Photo' : 'Screenshot', image: parsed })
   const settings = await getSettings()
   if (settings.aiAutoClassify && settings.anthropicApiKey) void classifyCapture(id)
   return id
