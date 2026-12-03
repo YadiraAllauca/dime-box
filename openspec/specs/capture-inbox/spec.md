@@ -4,11 +4,15 @@
 Collect money-related text from outside the app and hold it for review before it becomes a transaction.
 ## Requirements
 ### Requirement: Capture intake
-The system SHALL accept captured text from pasting in the app and from the Android share sheet (Web Share Target at `/capture/share`). Every capture SHALL be validated (3 to 4000 characters) and stored with its origin and time. Whether a capture becomes a transaction without review is governed by the auto-save rules.
+The system SHALL accept captured text from pasting in the app and from the Android share sheet. The share sheet uses the Web Share Target at `/capture/share` with `POST multipart/form-data`. The system SHALL also accept up to 10 images shared the same way; each one is processed as a screenshot capture. Every text capture SHALL be validated (3 to 4000 characters) and stored with its origin and time. Whether a capture becomes a transaction without review is governed by the auto-save rules.
 
 #### Scenario: Share from another app
 - **WHEN** the user shares a bank SMS to Dime Box
 - **THEN** the text is stored as a capture and classified if an API key is set
+
+#### Scenario: Share screenshots from the gallery
+- **WHEN** the user selects two screenshots in the gallery and shares them to Dime Box
+- **THEN** both are read as screenshot captures, and the stashed files are removed
 
 ### Requirement: Review and accept
 Captures that are not handled automatically SHALL show the original text and editable type, amount, category and account fields pre-filled from any suggestion. The user SHALL be able to save one as a transaction (marked `source: capture`), dismiss it, or request classification again.
@@ -25,7 +29,14 @@ The home screen SHALL show a count of items waiting for review and link to the i
 - **THEN** the home screen inbox button shows "2"
 
 ### Requirement: Automatic saving
-When "Save captured transactions automatically" is on (the default), a classified capture SHALL be saved as a transaction without review if it is an income or expense, the amount is above zero, a valid category was identified, and confidence is at least 0.8. The account SHALL be the one identified in the text, otherwise the default capture account, otherwise the first active account. Captures classified as not a transaction with confidence of at least 0.9 SHALL be dismissed automatically. All other captures SHALL wait for review.
+When "Save captured transactions automatically" is on (the default), a classified capture SHALL be saved as a transaction without review if all of these hold:
+- it is an income or expense;
+- the amount is above zero;
+- a valid category was identified;
+- confidence is at least 0.8;
+- no transaction with the same type and amount exists within one day of its date.
+
+The account SHALL be the one identified in the text, otherwise the default capture account, otherwise the first active account. Captures classified as not a transaction with confidence of at least 0.9 SHALL be dismissed automatically. All other captures SHALL wait for review.
 
 #### Scenario: Confident card payment
 - **WHEN** "You paid $24.99 at Megogo with card ending 7024" is classified as an expense in Subscriptions with confidence 0.95
@@ -34,6 +45,10 @@ When "Save captured transactions automatically" is on (the default), a classifie
 #### Scenario: Unclear message
 - **WHEN** a message is classified with confidence 0.6
 - **THEN** it stays in the inbox for review
+
+#### Scenario: Possible duplicate
+- **WHEN** a screenshot shows a $24.99 expense that was already recorded the same day
+- **THEN** it waits for review marked "Possible duplicate"
 
 #### Scenario: Setting off
 - **WHEN** automatic saving is off
@@ -46,18 +61,17 @@ The inbox SHALL list captures saved or ignored automatically in the last 7 days.
 - **WHEN** the user taps Undo on an automatically added capture
 - **THEN** the transaction is deleted and the capture appears under items to review
 
-### Requirement: Batch intake
-The system SHALL accept several captured messages at once at `/capture/batch`. The messages SHALL be read from the URL fragment, separated by `~~~`. Each message SHALL be validated and processed through the normal capture pipeline. Messages that are empty, too short, or exact duplicates of another message in the batch or of a capture from the last 7 days SHALL be skipped, and at most 50 messages SHALL be taken. The fragment SHALL be cleared after reading. A summary of saved, to-review, ignored and failed items SHALL be shown.
+### Requirement: Screenshot intake
+The inbox SHALL accept an image, either picked from the device or pasted. The image SHALL be downscaled on the device and stored on the capture until extraction succeeds. Every transaction found in it SHALL become its own capture and follow the automatic saving rules.
 
-#### Scenario: Tile sends three notifications
-- **WHEN** MacroDroid opens `/capture/batch#Paid $5 at Starbucks ~~~ Paid $40 at Shell ~~~ Your code is 123456`
-- **THEN** three captures are created and classified, and the summary updates as each one is saved, sent to review, or ignored
+#### Scenario: Bank movement list
+- **WHEN** the user adds a screenshot showing three card payments
+- **THEN** three captures are created, and the confident ones are saved automatically
 
-#### Scenario: Same notification twice
-- **WHEN** a batch contains a message already captured two days ago
-- **THEN** it is skipped and counted as a duplicate
+### Requirement: Voice entry
+The app SHALL offer a voice entry screen that listens in the phone's language, shows the transcript, sends it through the capture pipeline, and shows the outcome with Undo for an automatic save. Without speech recognition support, it SHALL offer a text box instead.
 
-#### Scenario: Reload
-- **WHEN** the user reloads the summary page
-- **THEN** no capture is created again
+#### Scenario: Spoken expense
+- **WHEN** the user says "spent 25 on lunch with the visa"
+- **THEN** a $25.00 expense is saved and shown with Undo
 

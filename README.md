@@ -16,7 +16,9 @@ It runs as an installable PWA, and the same build is packaged as an Android app 
 | Monthly & yearly reports, 12-month chart, breakdown by category | done |
 | JSON backup export (share sheet/download) and validated import | done |
 | Inbox: paste text or share from any app → Claude saves clear transactions automatically (undo for 7 days), unclear ones wait for review | done |
-| Bank notifications without copying: MacroDroid collects them, a quick-settings tile sends them in one batch ([guide](docs/macrodroid.md)) | done |
+| Screenshots: pick, paste, or Share → Dime Box from the gallery (several at once); every movement in each is read (duplicates go to review) | done |
+| Voice entry: mic button on Home or the app-icon shortcut (drag it to the home screen) | done |
+| Keypad calculator (+ − × ÷) when entering amounts | done |
 | Android notification capture | proposed: `openspec/changes/add-notification-capture` |
 | E-mail capture (Gmail notifications, optional Gmail API) | proposed: `openspec/changes/add-email-capture` |
 | Home-screen widget with quick add | proposed: `openspec/changes/add-home-widget` |
@@ -56,7 +58,7 @@ Settings → Backup → **Export** on phone A (share it to Drive, e-mail or a ch
 
 ## Deploy (Vercel)
 
-`vercel.json` sets the build, the SPA fallback (so routes like `/capture/batch` work), no-cache for the service worker, and security headers.
+`vercel.json` sets the build, the SPA fallback (so deep links like `/voice` work), no-cache for the service worker, and security headers.
 
 ```sh
 pnpm dlx vercel          # first time: log in, link the project, preview deploy

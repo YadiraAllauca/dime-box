@@ -133,8 +133,6 @@ export function SettingsPage() {
           {notifyMsg && <p role="alert" className="text-sm font-medium text-loss">{notifyMsg}</p>}
         </Card>
 
-        <MacroDroidCard />
-
         <Card className="space-y-3">
           <h2 className="text-lg font-semibold">Backup</h2>
           <p className="text-sm text-muted">
@@ -175,46 +173,5 @@ export function SettingsPage() {
         </Card>
       </div>
     </Screen>
-  )
-}
-
-function MacroDroidCard() {
-  const [copied, setCopied] = useState(false)
-  const url = `${window.location.origin}/capture/batch#`
-  return (
-    <Card className="space-y-3">
-      <h2 className="text-lg font-semibold">Capture from notifications</h2>
-      <p className="text-sm text-muted">
-        With the free MacroDroid app, bank notifications are collected in the background and sent here when you tap a button in your quick settings.
-      </p>
-      <div className="flex items-center gap-2 rounded-tile bg-chip p-3">
-        <code className="min-w-0 flex-1 truncate text-sm">{url}</code>
-        <button
-          type="button"
-          className="rounded-full bg-gain-soft px-3 py-1.5 text-sm font-semibold"
-          onClick={async () => {
-            await navigator.clipboard.writeText(url)
-            setCopied(true)
-          }}
-        >
-          {copied ? 'Copied' : 'Copy'}
-        </button>
-      </div>
-      <details className="text-sm">
-        <summary className="cursor-pointer font-semibold">How to set it up</summary>
-        <ol className="mt-2 list-decimal space-y-2 pl-5 text-muted">
-          <li>In MacroDroid, create a global text variable named <b>dimebox</b>.</li>
-          <li>
-            Macro 1 &quot;Collect&quot;: trigger <b>Notification received</b> (your bank and wallet apps). Action <b>Set variable</b> dimebox to
-            {' '}<code>[v=dimebox][notification_title]: [notification] ~~~ </code>
-          </li>
-          <li>
-            Macro 2 &quot;Send&quot;: trigger <b>Quick Settings tile</b> (or a home screen shortcut). Actions: <b>Open website</b>
-            {' '}<code>{url}[v=dimebox]</code>, then <b>Set variable</b> dimebox to empty.
-          </li>
-          <li>Add the tile to your quick settings. Tap it whenever you want to record your payments.</li>
-        </ol>
-      </details>
-    </Card>
   )
 }

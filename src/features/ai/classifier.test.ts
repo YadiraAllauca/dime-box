@@ -1,5 +1,5 @@
 import type { Account, Category } from '@/domain/types'
-import { toSuggestion, type Classification } from './classifier'
+import { parseModelDate, toSuggestion, type Classification } from './classifier'
 
 const categories: Category[] = [
   { id: 'food', name: 'Food & Dining', kind: 'expense', icon: 'utensils', archived: false, createdAt: 0 },
@@ -44,5 +44,17 @@ describe('toSuggestion', () => {
 
   it('is not a transaction without an amount', () => {
     expect(toSuggestion({ ...base, amount: '' }, { categories, accounts }).isTransaction).toBe(false)
+  })
+})
+
+describe('parseModelDate', () => {
+  it('reads date-only values as the local calendar day', () => {
+    const d = new Date(parseModelDate('2026-12-02'))
+    expect([d.getFullYear(), d.getMonth(), d.getDate()]).toEqual([2026, 11, 2])
+  })
+
+  it('keeps full date-times and rejects empty values', () => {
+    expect(parseModelDate('2026-12-02T10:00:00Z')).toBe(Date.UTC(2026, 11, 2, 10))
+    expect(parseModelDate('')).toBeNaN()
   })
 })

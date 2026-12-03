@@ -1,10 +1,11 @@
 import { db } from '@/db/db'
 import { setSetting } from '@/db/settings'
 import type { CaptureSuggestion } from '@/domain/types'
-import { classifyCapture, ingest, ingestBatch, undoAutoHandled } from './pipeline'
+import { classifyCapture, ingest, ingestImage, undoAutoHandled } from './pipeline'
 
 const classifyText = vi.fn<() => Promise<CaptureSuggestion>>()
-vi.mock('@/features/ai/classifier', () => ({ classifyText: () => classifyText() }))
+const extractFromImage = vi.fn<() => Promise<Array<{ line: string; suggestion: CaptureSuggestion }>>>()
+vi.mock('@/features/ai/classifier', () => ({ classifyText: () => classifyText(), extractFromImage: () => extractFromImage() }))
 
 beforeEach(async () => {
   await db.delete()
@@ -56,12 +57,37 @@ describe('auto-save pipeline', () => {
   })
 })
 
-describe('ingestBatch', () => {
-  it('skips messages captured in the last 7 days', async () => {
-    await ingest({ origin: 'notification', text: 'Paid $5 at Starbucks' })
-    const r = await ingestBatch(['paid  $5 at starbucks', 'Paid $40 at Shell'])
-    expect(r.duplicates).toBe(1)
-    expect(r.ids).toHaveLength(1)
-    expect(await db.captures.count()).toBe(2)
+describe('screenshot captures', () => {
+  it('creates one capture per transaction and flags duplicates', async () => {
+    const category = (await db.categories.where('kind').equals('expense').first())!
+    const account = (await db.accounts.toCollection().first())!
+    const date = new Date(2026, 11, 2, 12).getTime()
+    await db.transactions.add({ id: 'old', type: 'expense', amount: 1_000, accountId: account.id, categoryId: category.id, date, source: 'manual', createdAt: 0, updatedAt: 0 })
+    const tx = (amount: number, payee: string): CaptureSuggestion => ({ isTransaction: true, type: 'expense', amount, payee, categoryId: category.id, date, confidence: 0.95 })
+    extractFromImage.mockResolvedValueOnce([
+      { line: 'Starbucks -10.00', suggestion: tx(1_000, 'Starbucks') },
+      { line: 'Shell -40.00', suggestion: tx(4_000, 'Shell') },
+      { line: 'Shell -40.00', suggestion: tx(4_000, 'Shell') },
+    ])
+
+    const id = await ingestImage({ mediaType: 'image/jpeg', data: 'aGVsbG8gd29ybGQgaW1hZ2U=' })
+    await classifyCapture(id)
+
+    const captures = await db.captures.toArray()
+    expect(captures).toHaveLength(3)
+    expect(captures.every((c) => c.image === undefined)).toBe(true)
+    const byText = captures.map((c) => [c.text, c.status, c.reviewReason ?? ''])
+    expect(byText).toEqual(
+      expect.arrayContaining([
+        ['Starbucks -10.00', 'suggested', 'Possible duplicate'],
+        ['Shell -40.00', 'accepted', ''],
+        ['Shell -40.00', 'suggested', 'Possible duplicate'],
+      ]),
+    )
+    expect(await db.transactions.count()).toBe(2)
+  })
+
+  it('rejects invalid image data', async () => {
+    await expect(ingestImage({ mediaType: 'image/jpeg', data: 'not base64!' })).rejects.toHaveProperty('name', 'ZodError')
   })
 })

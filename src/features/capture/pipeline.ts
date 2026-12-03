@@ -2,16 +2,17 @@ import { z } from 'zod'
 import { db } from '@/db/db'
 import { addCapture, addTransaction, deleteTransaction } from '@/db/repo'
 import { getSettings } from '@/db/settings'
-import type { CaptureItem, CaptureOrigin, TransactionType } from '@/domain/types'
+import type { Account, CaptureImage, CaptureItem, CaptureOrigin, CaptureSuggestion, Category, TransactionType } from '@/domain/types'
+import type { Settings } from '@/db/settings'
 import { autoDecision } from './autoDecision'
 
 /**
  * Entry point for every external source (paste, Android share sheet,
- * MacroDroid batches). Each capture is stored, classified, and then saved,
+ * voice entry, screenshots). Each capture is stored, classified, and then saved,
  * dismissed or left for review by `autoDecision()`.
  */
 export const IncomingCaptureSchema = z.object({
-  origin: z.enum(['paste', 'share', 'notification', 'email']),
+  origin: z.enum(['paste', 'share', 'notification', 'email', 'voice', 'screenshot']),
   text: z.string().trim().min(3).max(4_000),
   sourceApp: z.string().max(200).optional(),
 })
@@ -33,6 +34,53 @@ export async function ingest(input: IncomingCapture): Promise<string> {
   return id
 }
 
+export const CaptureImageSchema = z.object({
+  mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+  // Base64; the API accepts up to 5 MB per image.
+  data: z.string().min(16).max(5 * 1024 * 1024).regex(/^[A-Za-z0-9+/=]+$/),
+})
+
+/** Store a (downscaled) screenshot and classify it when AI is on. */
+export async function ingestImage(image: CaptureImage): Promise<string> {
+  const parsed = CaptureImageSchema.parse(image)
+  const id = await addCapture({ origin: 'screenshot', text: 'Screenshot', image: parsed })
+  const settings = await getSettings()
+  if (settings.aiAutoClassify && settings.anthropicApiKey) void classifyCapture(id)
+  return id
+}
+
+interface Env {
+  settings: Settings
+  categories: Category[]
+  accounts: Account[]
+}
+
+const DAY = 86_400_000
+
+/** Store a suggestion on a capture, then save / dismiss / flag it per the auto-save rules. */
+async function applySuggestion(id: string, receivedAt: number, text: string, suggestion: CaptureSuggestion, env: Env) {
+  await db.captures.update(id, { status: 'suggested', suggestion, error: undefined })
+  if (!env.settings.autoSaveCaptures) return
+
+  const date = suggestion.date ?? receivedAt
+  const existing = await db.transactions.where('date').between(date - 2 * DAY, date + 2 * DAY, true, true).toArray()
+  const decision = autoDecision(suggestion, {
+    receivedAt,
+    accounts: env.accounts,
+    categories: env.categories,
+    defaultAccountId: env.settings.captureAccountId || undefined,
+    existing,
+  })
+  if (decision.action === 'save') {
+    const transactionId = await addTransaction({ ...decision.input, note: text.slice(0, 500), source: 'capture' })
+    await db.captures.update(id, { status: 'accepted', transactionId, autoHandled: true })
+  } else if (decision.action === 'dismiss') {
+    await db.captures.update(id, { status: 'dismissed', autoHandled: true })
+  } else {
+    await db.captures.update(id, { reviewReason: decision.reason })
+  }
+}
+
 export async function classifyCapture(id: string): Promise<void> {
   const item = await db.captures.get(id)
   if (!item) return
@@ -41,32 +89,35 @@ export async function classifyCapture(id: string): Promise<void> {
     db.categories.toArray(),
     db.accounts.toArray(),
   ])
+  const env: Env = { settings, categories, accounts }
+  const ctx = {
+    apiKey: settings.anthropicApiKey,
+    model: settings.aiModel,
+    baseCurrency: settings.baseCurrency,
+    categories,
+    accounts,
+    now: Date.now(),
+  }
   try {
     // Lazy-load the Anthropic SDK so it isn't in the startup bundle.
-    const { classifyText } = await import('@/features/ai/classifier')
-    const suggestion = await classifyText(item.text, {
-      apiKey: settings.anthropicApiKey,
-      model: settings.aiModel,
-      baseCurrency: settings.baseCurrency,
-      categories,
-      accounts,
-    })
-    await db.captures.update(id, { status: 'suggested', suggestion, error: undefined })
-    if (!settings.autoSaveCaptures) return
+    const ai = await import('@/features/ai/classifier')
+    if (!item.image) {
+      const suggestion = await ai.classifyText(item.text, ctx)
+      await applySuggestion(id, item.receivedAt, item.text, suggestion, env)
+      return
+    }
 
-    const decision = autoDecision(suggestion, {
-      receivedAt: item.receivedAt,
-      accounts,
-      categories,
-      defaultAccountId: settings.captureAccountId || undefined,
-    })
-    if (decision.action === 'save') {
-      const transactionId = await addTransaction({ ...decision.input, note: item.text.slice(0, 500), source: 'capture' })
-      await db.captures.update(id, { status: 'accepted', transactionId, autoHandled: true })
-    } else if (decision.action === 'dismiss') {
-      await db.captures.update(id, { status: 'dismissed', autoHandled: true })
-    } else {
-      await db.captures.update(id, { reviewReason: decision.reason })
+    const found = await ai.extractFromImage(item.image, ctx)
+    if (found.length === 0) {
+      await applySuggestion(id, item.receivedAt, item.text, { isTransaction: false, type: 'expense', amount: 0, confidence: 0.95 }, env)
+      return
+    }
+    // One capture per transaction, in order, so the duplicate guard sees earlier ones.
+    for (const [i, f] of found.entries()) {
+      let targetId = id
+      if (i === 0) await db.captures.update(id, { text: f.line, image: undefined })
+      else targetId = await addCapture({ origin: 'screenshot', text: f.line, receivedAt: item.receivedAt })
+      await applySuggestion(targetId, item.receivedAt, f.line, f.suggestion, env)
     }
   } catch (err) {
     await db.captures.update(id, {
@@ -110,29 +161,4 @@ export async function undoAutoHandled(item: CaptureItem): Promise<void> {
       reviewReason: 'Undone',
     })
   })
-}
-
-const RECENT_MS = 7 * 86_400_000
-
-/** Ingest several messages, skipping ones already captured in the last 7 days. */
-export async function ingestBatch(
-  texts: readonly string[],
-  origin: IncomingCapture['origin'] = 'notification',
-  now = Date.now(),
-): Promise<{ ids: string[]; duplicates: number }> {
-  const normalize = (t: string) => t.replace(/\s+/g, ' ').trim().toLowerCase()
-  const recent = await db.captures.where('receivedAt').above(now - RECENT_MS).toArray()
-  const known = new Set(recent.map((c) => normalize(c.text)))
-  const ids: string[] = []
-  let duplicates = 0
-  for (const text of texts) {
-    const key = normalize(text)
-    if (known.has(key)) {
-      duplicates++
-      continue
-    }
-    known.add(key)
-    ids.push(await ingest({ origin, text }))
-  }
-  return { ids, duplicates }
 }

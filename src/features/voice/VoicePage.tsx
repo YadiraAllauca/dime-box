@@ -1,0 +1,163 @@
+import { clsx } from 'clsx'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { Loader2, Mic, Square } from 'lucide-react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { Link } from 'react-router'
+import { db } from '@/db/db'
+import { useCategoryMap } from '@/db/hooks'
+import { useSettings } from '@/db/settings'
+import { formatMoney } from '@/domain/money'
+import { ingest, undoAutoHandled } from '@/features/capture/pipeline'
+import { Button, inputClass, Screen } from '@/ui/primitives'
+import { speechRecognition, speechSupported, type Recognition } from './speech'
+
+type Phase = 'idle' | 'listening' | 'error'
+
+const ERRORS: Record<string, string> = {
+  'not-allowed': 'Microphone access is blocked. Allow it for Dime Box in your phone settings.',
+  'no-speech': "I didn't hear anything. Tap the mic and try again.",
+  network: 'Speech recognition needs an internet connection.',
+}
+
+/** Say a transaction ("spent 25 on lunch with the visa") and it's recorded. */
+export function VoicePage() {
+  const settings = useSettings()
+  const [supported] = useState(speechSupported)
+  const [phase, setPhase] = useState<Phase>('idle')
+  const [error, setError] = useState<string>()
+  const [heard, setHeard] = useState('')
+  const [typed, setTyped] = useState('')
+  const [captureId, setCaptureId] = useState<string>()
+  const rec = useRef<Recognition | undefined>(undefined)
+  const finalText = useRef('')
+
+  async function submit(text: string) {
+    const clean = text.trim()
+    if (clean.length < 3) return
+    try {
+      setCaptureId(await ingest({ origin: 'voice', text: clean }))
+    } catch {
+      setError('Say a little more, for example "spent 12 on coffee".')
+    }
+  }
+
+  function listen() {
+    rec.current?.abort()
+    const r = speechRecognition()
+    if (!r) return
+    rec.current = r
+    finalText.current = ''
+    setHeard('')
+    setError(undefined)
+    setCaptureId(undefined)
+    r.onstart = () => setPhase('listening')
+    r.onresult = (e) => {
+      let interim = ''
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const res = e.results[i]!
+        if (res.isFinal) finalText.current += res[0]!.transcript
+        else interim += res[0]!.transcript
+      }
+      setHeard(finalText.current + interim)
+    }
+    r.onerror = (e) => {
+      if (e.error === 'aborted') return
+      setError(ERRORS[e.error] ?? `Speech recognition failed (${e.error}).`)
+      setPhase('error')
+    }
+    r.onend = () => {
+      setPhase((p) => (p === 'error' ? p : 'idle'))
+      if (finalText.current) void submit(finalText.current)
+    }
+    r.start()
+  }
+
+  // Start listening right away when opened from the shortcut or the Home button.
+  const listenOnOpen = useEffectEvent(listen)
+  useEffect(() => {
+    if (!speechSupported()) return
+    const t = window.setTimeout(listenOnOpen, 150)
+    return () => {
+      window.clearTimeout(t)
+      rec.current?.abort()
+    }
+  }, [])
+
+  return (
+    <Screen back title="Voice entry">
+      {supported ? (
+        <div className="flex flex-col items-center pt-6 text-center">
+          <button
+            type="button"
+            onClick={() => (phase === 'listening' ? rec.current?.stop() : listen())}
+            aria-label={phase === 'listening' ? 'Stop listening' : 'Start listening'}
+            className={clsx(
+              'grid size-32 place-items-center rounded-full transition-transform active:scale-95',
+              phase === 'listening' ? 'bg-ink text-white motion-safe:animate-pulse' : 'bg-gain-soft text-ink',
+            )}
+          >
+            {phase === 'listening' ? <Square className="size-10" /> : <Mic className="size-12" />}
+          </button>
+          <p className="mt-5 text-sm text-muted">
+            {phase === 'listening' ? 'Listening…' : 'Tap and say something like "spent 25 on lunch with the visa"'}
+          </p>
+          <p className="mt-6 min-h-16 text-2xl font-semibold" aria-live="polite">{heard}</p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <p className="text-sm text-muted">Voice recognition isn't available in this browser. Type it, or use your keyboard's mic.</p>
+          <textarea
+            className={`${inputClass} h-24 resize-none py-3`}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            placeholder="spent 25 on lunch with the visa"
+          />
+          <Button variant="gain" className="w-full" disabled={typed.trim().length < 3} onClick={() => void submit(typed).then(() => setTyped(''))}>
+            Add
+          </Button>
+        </div>
+      )}
+
+      {error && <p role="alert" className="mt-4 text-center text-sm font-medium text-loss">{error}</p>}
+      {captureId && <Outcome id={captureId} hasKey={Boolean(settings.anthropicApiKey)} currency={settings.baseCurrency} />}
+      {supported && (
+        <p className="mt-10 text-center text-xs text-muted">Your phone's speech service turns your voice into text (Google, in Chrome). Only the text is sent to Claude.</p>
+      )}
+    </Screen>
+  )
+}
+
+function Outcome({ id, hasKey, currency }: { id: string; hasKey: boolean; currency: string }) {
+  const item = useLiveQuery(() => db.captures.get(id), [id])
+  const tx = useLiveQuery(() => (item?.transactionId ? db.transactions.get(item.transactionId) : undefined), [item?.transactionId])
+  const categories = useCategoryMap()
+  if (!item) return null
+
+  const box = 'mt-6 rounded-card p-5'
+  if (item.status === 'pending' && hasKey) {
+    return <p className={`${box} flex items-center gap-2 bg-surface text-muted`}><Loader2 className="size-5 animate-spin" /> Recording…</p>
+  }
+  if (item.status === 'accepted' && tx) {
+    const category = tx.categoryId ? categories.get(tx.categoryId) : undefined
+    return (
+      <div className={`${box} bg-gain-soft`}>
+        <p className="text-sm">Saved</p>
+        <p className="mt-1 text-3xl font-bold tabular-nums">{formatMoney(tx.type === 'expense' ? -tx.amount : tx.amount, currency, { sign: tx.type === 'income' })}</p>
+        <p className="mt-1 font-medium">{[tx.payee, category?.name].filter(Boolean).join(' · ')}</p>
+        <div className="mt-4 flex gap-2">
+          <Link to={`/transactions/${tx.id}`} className="rounded-full bg-surface px-4 py-2 text-sm font-semibold">Edit</Link>
+          <button type="button" onClick={() => void undoAutoHandled(item)} className="rounded-full bg-surface px-4 py-2 text-sm font-semibold">Undo</button>
+        </div>
+      </div>
+    )
+  }
+  if (item.status === 'dismissed') {
+    return <p className={`${box} bg-surface`}>That didn't sound like a transaction. Try again with an amount, like "spent 12 on coffee".</p>
+  }
+  return (
+    <div className={`${box} bg-accent-soft`}>
+      <p className="font-medium">{item.status === 'failed' ? 'Could not classify it.' : hasKey ? 'Needs a quick check.' : 'Saved to your inbox. Add your API key in Settings to record it automatically.'}</p>
+      <Link to="/capture" className="mt-3 inline-block rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white">Open inbox</Link>
+    </div>
+  )
+}

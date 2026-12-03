@@ -47,4 +47,13 @@ describe('autoDecision', () => {
     expect(autoDecision(s({ isTransaction: false, confidence: 0.95 }), ctx).action).toBe('dismiss')
     expect(autoDecision(s({ isTransaction: false, confidence: 0.7 }), ctx).action).toBe('review')
   })
+
+  it('sends possible duplicates to review', () => {
+    const day = new Date(2026, 11, 3, 9).getTime()
+    const at = (h: number) => new Date(2026, 11, 3, h).getTime()
+    const existing = [{ type: 'expense' as const, amount: 2_499, date: at(20) }]
+    expect(autoDecision(s({ date: day }), { ...ctx, existing })).toEqual({ action: 'review', reason: 'Possible duplicate' })
+    expect(autoDecision(s({ date: day, amount: 2_500 }), { ...ctx, existing }).action).toBe('save')
+    expect(autoDecision(s({ date: new Date(2026, 11, 6).getTime() }), { ...ctx, existing }).action).toBe('save')
+  })
 })

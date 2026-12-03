@@ -26,6 +26,8 @@ context: |
   default, confident AI classifications (>= 0.8, valid category) are saved
   automatically and can be undone from the inbox for 7 days; unclear ones wait
   for review. AI output is always validated against on-device ids first.
+  Inputs: text, dictated sentences (Web Speech API) and screenshots
+  (downscaled on device; the image itself is sent to Claude).
 
   UI: mobile-first, soft lavender background (#F3F1F8), white rounded cards,
   ink text (#1D1C22), pastel green (#B8E293) as the leading accent and pink-lilac (#E5A9EF) as the supporting one (expense = pink, income and primary actions = green; green should dominate), pastel per-category tile colors,

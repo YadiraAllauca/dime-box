@@ -60,7 +60,14 @@ export interface Budget {
   createdAt: number
 }
 
-export type CaptureOrigin = 'paste' | 'share' | 'notification' | 'email'
+export type CaptureOrigin = 'paste' | 'share' | 'notification' | 'email' | 'voice' | 'screenshot'
+
+/** A downscaled image, kept as base64 so it stores and sends as-is. */
+export interface CaptureImage {
+  mediaType: 'image/jpeg' | 'image/png' | 'image/webp'
+  /** Base64 without the data: prefix. */
+  data: string
+}
 export type CaptureStatus = 'pending' | 'suggested' | 'accepted' | 'dismissed' | 'failed'
 
 /** AI (or rule) suggestion for a captured message. */
@@ -83,6 +90,8 @@ export interface CaptureItem {
   /** App package (notifications) or sender (email), when known. */
   sourceApp?: string
   text: string
+  /** Screenshot waiting for extraction; cleared once it has been read. */
+  image?: CaptureImage
   receivedAt: number
   status: CaptureStatus
   suggestion?: CaptureSuggestion

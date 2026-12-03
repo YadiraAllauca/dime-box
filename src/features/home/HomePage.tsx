@@ -1,5 +1,5 @@
 import { format } from 'date-fns'
-import { ArrowDownLeft, ArrowUpRight, Inbox } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, Inbox, Mic } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useBalances, useCaptures, useCategoryMap, useTransactions } from '@/db/hooks'
@@ -31,6 +31,10 @@ export function HomePage() {
         <Link to="/settings" aria-label="Settings" className="grid size-14 place-items-center rounded-full bg-gain-soft text-xl font-bold text-ink">
           {initial}
         </Link>
+        <div className="flex gap-2.5">
+        <Link to="/voice" aria-label="Voice entry" className="grid size-14 place-items-center rounded-full bg-surface">
+          <Mic className="size-6" />
+        </Link>
         <Link
           to="/capture"
           aria-label={`Inbox, ${pending.length} to review`}
@@ -43,6 +47,7 @@ export function HomePage() {
             </span>
           )}
         </Link>
+        </div>
       </header>
 
       <p className="mt-8 text-[15px] text-muted">Total balance</p>

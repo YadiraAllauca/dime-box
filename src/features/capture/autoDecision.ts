@@ -1,4 +1,5 @@
-import type { Account, CaptureSuggestion, Category } from '@/domain/types'
+import { differenceInCalendarDays } from 'date-fns'
+import type { Account, CaptureSuggestion, Category, Transaction } from '@/domain/types'
 
 export const AUTO_SAVE_MIN_CONFIDENCE = 0.8
 export const AUTO_DISMISS_MIN_CONFIDENCE = 0.9
@@ -25,6 +26,8 @@ export function autoDecision(
     accounts: readonly Account[]
     categories: readonly Category[]
     defaultAccountId?: string | undefined
+    /** Nearby transactions, for the duplicate guard. */
+    existing?: readonly Pick<Transaction, 'type' | 'amount' | 'date'>[]
   },
 ): AutoDecision {
   if (!s.isTransaction) {
@@ -44,6 +47,12 @@ export function autoDecision(
     active[0]
   if (!account) return { action: 'review', reason: 'No account' }
 
+  const date = s.date ?? ctx.receivedAt
+  const duplicate = ctx.existing?.some(
+    (t) => t.type === s.type && t.amount === s.amount && Math.abs(differenceInCalendarDays(t.date, date)) <= 1,
+  )
+  if (duplicate) return { action: 'review', reason: 'Possible duplicate' }
+
   return {
     action: 'save',
     input: {
@@ -52,7 +61,7 @@ export function autoDecision(
       accountId: account.id,
       categoryId: category.id,
       ...(s.payee ? { payee: s.payee } : {}),
-      date: s.date ?? ctx.receivedAt,
+      date,
     },
   }
 }

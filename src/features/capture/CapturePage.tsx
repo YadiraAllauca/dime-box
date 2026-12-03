@@ -1,6 +1,6 @@
 import { clsx } from 'clsx'
 import { formatDistanceToNow } from 'date-fns'
-import { Loader2, Sparkles } from 'lucide-react'
+import { ImagePlus, Loader2, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useAccounts, useCaptures, useCategories, useCategoryMap } from '@/db/hooks'
@@ -8,7 +8,8 @@ import { useSettings } from '@/db/settings'
 import { formatMoney, parseAmount } from '@/domain/money'
 import type { CaptureItem } from '@/domain/types'
 import { Button, Empty, Field, inputClass, Screen } from '@/ui/primitives'
-import { acceptCapture, classifyCapture, dismissCapture, ingest, undoAutoHandled } from './pipeline'
+import { imageFromClipboard, prepareImage } from './image'
+import { acceptCapture, classifyCapture, dismissCapture, ingest, ingestImage, undoAutoHandled } from './pipeline'
 
 export function CapturePage() {
   const settings = useSettings()
@@ -20,6 +21,20 @@ export function CapturePage() {
   const ignored = recentAuto.filter((c) => c.status === 'dismissed')
   const [text, setText] = useState('')
   const [error, setError] = useState<string>()
+  const [reading, setReading] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  async function addImage(file: File) {
+    setError(undefined)
+    setReading(true)
+    try {
+      await ingestImage(await prepareImage(file))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not read that image.')
+    } finally {
+      setReading(false)
+    }
+  }
 
   async function addPasted() {
     setError(undefined)
@@ -38,18 +53,41 @@ export function CapturePage() {
           AI classification is off. <Link to="/settings" className="font-semibold underline">Add your Anthropic API key</Link> to fill in amount, category and account automatically.
         </p>
       )}
-      <Field label="Paste a bank notification, SMS or e-mail" hint="Tip: on Android you can also use Share → Dime Box from any app.">
+      <Field label="Paste a notification, SMS or e-mail, or a screenshot" hint="A screenshot of your bank app's movements list works too: every movement in it is read.">
         <textarea
           className={`${inputClass} h-28 resize-none py-3`}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            const file = imageFromClipboard(e)
+            if (file) {
+              e.preventDefault()
+              void addImage(file)
+            }
+          }}
           placeholder="You paid $24.99 at Megogo with your card ending 7024"
         />
       </Field>
       {error && <p role="alert" className="mt-2 text-sm font-medium text-loss">{error}</p>}
-      <Button variant="ink" className="mt-3 w-full" onClick={addPasted} disabled={text.trim().length < 3}>
-        <Sparkles className="size-5" /> {settings.autoSaveCaptures && settings.anthropicApiKey ? 'Add' : 'Add to inbox'}
-      </Button>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <Button variant="ink" onClick={addPasted} disabled={text.trim().length < 3}>
+          <Sparkles className="size-5" /> {settings.autoSaveCaptures && settings.anthropicApiKey ? 'Add' : 'Add to inbox'}
+        </Button>
+        <Button variant="gain" onClick={() => fileRef.current?.click()} disabled={reading}>
+          {reading ? <Loader2 className="size-5 animate-spin" /> : <ImagePlus className="size-5" />} Screenshot
+        </Button>
+      </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          if (f) void addImage(f)
+          e.target.value = ''
+        }}
+      />
       {settings.autoSaveCaptures && settings.anthropicApiKey && (
         <p className="mt-2 text-xs text-muted">Clear transactions are saved automatically. Only unclear ones wait here for you.</p>
       )}
@@ -151,7 +189,15 @@ function CaptureCard({ item, hasKey, currency }: { item: CaptureItem; hasKey: bo
         <span className="capitalize">{item.sourceApp ?? item.origin}</span>
         <span>{formatDistanceToNow(item.receivedAt, { addSuffix: true })}</span>
       </div>
-      <p className="mt-2 line-clamp-4 text-[15px]">{item.text}</p>
+      {item.image ? (
+        <img
+          src={`data:${item.image.mediaType};base64,${item.image.data}`}
+          alt="Captured screenshot"
+          className="mt-2 max-h-72 w-full rounded-tile bg-chip object-contain"
+        />
+      ) : (
+        <p className="mt-2 line-clamp-4 text-[15px]">{item.text}</p>
+      )}
 
       {item.status === 'failed' && <p className="mt-2 text-sm text-loss">{item.error}</p>}
       {item.reviewReason && item.status === 'suggested' && (
@@ -196,7 +242,23 @@ function CaptureCard({ item, hasKey, currency }: { item: CaptureItem; hasKey: bo
   )
 }
 
-/** Target of the PWA Web Share Target (`/capture/share?text=…`). */
+const SHARE_CACHE = 'dime-box-share'
+
+/** Read and delete images stashed by public/share-target-sw.js. */
+async function takeSharedImages(count: number): Promise<Blob[]> {
+  if (!('caches' in window) || count <= 0) return []
+  const cache = await caches.open(SHARE_CACHE)
+  const blobs: Blob[] = []
+  for (let i = 0; i < Math.min(count, 10); i++) {
+    const key = `/__shared/${i}`
+    const res = await cache.match(key)
+    if (res) blobs.push(await res.blob())
+    await cache.delete(key)
+  }
+  return blobs
+}
+
+/** Target of the PWA Web Share Target: text in the query, images stashed by the service worker. */
 export function ShareTargetPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
@@ -205,8 +267,21 @@ export function ShareTargetPage() {
     // Guard against StrictMode's double effect so a share is stored once.
     if (handled.current) return
     handled.current = true
-    const text = [params.get('title'), params.get('text'), params.get('url')].filter(Boolean).join('\n')
     const go = () => navigate('/capture', { replace: true })
+    const images = Number(params.get('images') ?? 0)
+    if (images > 0) {
+      void (async () => {
+        for (const blob of await takeSharedImages(images)) {
+          try {
+            await ingestImage(await prepareImage(blob))
+          } catch {
+            // Skip unreadable files; the rest still go through.
+          }
+        }
+      })().finally(go)
+      return
+    }
+    const text = [params.get('title'), params.get('text'), params.get('url')].filter(Boolean).join('\n')
     if (text.trim().length >= 3) ingest({ origin: 'share', text }).finally(go)
     else go()
   }, [params, navigate])

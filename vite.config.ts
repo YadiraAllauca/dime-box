@@ -19,8 +19,8 @@ export default defineConfig({
         name: 'Dime Box',
         short_name: 'Dime Box',
         description: 'Private, on-device money tracker with AI categorization.',
-        theme_color: '#f4f4f2',
-        background_color: '#f4f4f2',
+        theme_color: '#f3f1f8',
+        background_color: '#f3f1f8',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',
@@ -30,20 +30,29 @@ export default defineConfig({
           { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
           { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
-        // Lets Android share text (bank SMS, e-mails) straight into the capture inbox.
+        // Lets Android share text (bank SMS, e-mails) and screenshots into the capture inbox.
+        // The POST is handled by public/share-target-sw.js.
         share_target: {
           action: '/capture/share',
-          method: 'GET',
-          params: { title: 'title', text: 'text', url: 'url' },
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: {
+            title: 'title',
+            text: 'text',
+            url: 'url',
+            files: [{ name: 'image', accept: ['image/*', '.png', '.jpg', '.jpeg', '.webp'] }],
+          },
         },
         shortcuts: [
           { name: 'New expense', url: '/new?type=expense' },
           { name: 'New income', url: '/new?type=income' },
+          { name: 'Voice entry', short_name: 'Voice', url: '/voice' },
         ],
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: '/index.html',
+        importScripts: ['/share-target-sw.js'],
       },
     }),
   ],
