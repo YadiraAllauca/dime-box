@@ -54,7 +54,7 @@ export function autoDecision(
   const account =
     active.find((a) => a.id === s.accountId) ??
     active.find((a) => a.id === ctx.defaultAccountId) ??
-    active[0]
+    fallbackAccount(ctx.accounts)
   if (!account) return { action: 'review', reason: 'No account' }
 
   if (duplicate) return { action: 'review', reason: 'Possible duplicate' }
@@ -77,4 +77,10 @@ export function otherCategoryIds(categories: readonly Category[]): Partial<Recor
   const pick = (kind: 'income' | 'expense') =>
     categories.find((c) => c.kind === kind && !c.archived && /^other\b/i.test(c.name.trim()))?.id
   return { income: pick('income'), expense: pick('expense') }
+}
+
+/** Account for captures that name none and have no default set: the oldest cash account, else the oldest account. */
+export function fallbackAccount<A extends Pick<Account, 'kind' | 'archived' | 'createdAt'>>(accounts: readonly A[]): A | undefined {
+  const active = accounts.filter((a) => !a.archived).sort((a, b) => a.createdAt - b.createdAt)
+  return active.find((a) => a.kind === 'cash') ?? active[0]
 }

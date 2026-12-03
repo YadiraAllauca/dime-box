@@ -6,6 +6,7 @@ import { useAccounts } from '@/db/hooks'
 import { setSetting, useSettings } from '@/db/settings'
 import { requestNotificationPermission } from '@/features/budgets/notify'
 import { Button, Card, Field, inputClass, Screen } from '@/ui/primitives'
+import { fallbackAccount } from '@/features/capture/autoDecision'
 
 const MODELS = [
   { value: 'claude-opus-5-5', label: 'Claude Opus 5.5 (best accuracy)' },
@@ -108,7 +109,7 @@ export function SettingsPage() {
           </label>
           <Field label="Default account for captures" hint="Used when the message doesn't say which card or account was used.">
             <select className={inputClass} value={s.captureAccountId} onChange={(e) => setSetting('captureAccountId', e.target.value)}>
-              <option value="">First account ({accounts[0]?.name ?? 'none'})</option>
+              <option value="">Automatic: {fallbackAccount(accounts)?.name ?? 'none'}</option>
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>{a.name}</option>
               ))}

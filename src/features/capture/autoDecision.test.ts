@@ -1,5 +1,5 @@
 import type { Account, CaptureSuggestion, Category } from '@/domain/types'
-import { autoDecision, otherCategoryIds } from './autoDecision'
+import { autoDecision, fallbackAccount, otherCategoryIds } from './autoDecision'
 
 const acc = (id: string, archived = false): Account => ({ id, name: id, kind: 'card', currency: 'USD', initialBalance: 0, archived, createdAt: 0 })
 const cat = (id: string, kind: Category['kind']): Category => ({ id, name: id, kind, icon: 'x', archived: false, createdAt: 0 })
@@ -77,5 +77,25 @@ describe('autoDecision', () => {
   it('finds Other categories by name', () => {
     const named = (id: string, name: string, kind: Category['kind']): Category => ({ ...cat(id, kind), name })
     expect(otherCategoryIds([named('a', 'Other Expense', 'expense'), named('b', 'Other Income', 'income'), named('c', 'Others?', 'expense')])).toEqual({ expense: 'a', income: 'b' })
+  })
+})
+
+describe('fallbackAccount', () => {
+  const a = (id: string, kind: Account['kind'], createdAt: number, archived = false): Account => ({ ...acc(id, archived), kind, createdAt })
+
+  it('prefers the oldest active cash account, whatever the id order', () => {
+    expect(fallbackAccount([a('zz-visa', 'card', 1), a('aa-savings', 'savings', 2), a('mm-cash', 'cash', 3)])?.id).toBe('mm-cash')
+    expect(fallbackAccount([a('c2', 'cash', 5), a('c1', 'cash', 4, true), a('c3', 'cash', 9)])?.id).toBe('c2')
+  })
+
+  it('falls back to the oldest active account without cash', () => {
+    expect(fallbackAccount([a('b', 'card', 7), a('a', 'savings', 3)])?.id).toBe('a')
+    expect(fallbackAccount([a('x', 'cash', 1, true)])).toBeUndefined()
+  })
+
+  it('is used when the capture names no account and no default is set', () => {
+    const accounts = [a('zz-visa', 'card', 1), a('mm-cash', 'cash', 2)]
+    const d = autoDecision(s({ accountId: undefined }), { ...ctx, accounts, defaultAccountId: undefined })
+    expect(d.action === 'save' && d.input.accountId).toBe('mm-cash')
   })
 })

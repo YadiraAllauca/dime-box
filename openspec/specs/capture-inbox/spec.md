@@ -36,7 +36,7 @@ When "Save captured transactions automatically" is on (the default), a classifie
 - for an income or expense, a category is available: the identified one, otherwise the active "Other" category of that kind;
 - for a transfer, both the source and destination accounts were identified, exist, and differ.
 
-The account of an income or expense SHALL be the one identified in the text, otherwise the default capture account, otherwise the first active account. Captures with no transaction found SHALL be dismissed automatically. All other captures SHALL wait for review. When one capture contains several transactions, each SHALL become its own capture and be decided separately.
+The account of an income or expense SHALL be the one identified in the text, otherwise the default capture account chosen in Settings, otherwise the oldest active cash account, otherwise the oldest active account. Captures with no transaction found SHALL be dismissed automatically. All other captures SHALL wait for review. When one capture contains several transactions, each SHALL become its own capture and be decided separately.
 
 #### Scenario: Confident card payment
 - **WHEN** "You paid $24.99 at Megogo with card ending 7024" is classified as an expense in Subscriptions with confidence 0.95
@@ -65,6 +65,10 @@ The account of an income or expense SHALL be the one identified in the text, oth
 #### Scenario: Setting off
 - **WHEN** automatic saving is off
 - **THEN** every classified capture waits for review
+
+#### Scenario: No account named, no default chosen
+- **WHEN** "taxi 12" is classified with no account, no default capture account is set, and the user has Cash, Visa and Savings
+- **THEN** it is saved on Cash
 
 ### Requirement: Undo automatic actions
 The inbox SHALL list captures saved or ignored automatically in the last 7 days. Undo on a saved one SHALL delete its transaction and return the capture to review. Restore on an ignored one SHALL return it to review. Transactions created from captures SHALL show a marker in transaction lists.
