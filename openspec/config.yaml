@@ -1,0 +1,43 @@
+schema: spec-driven
+
+context: |
+  Dime Box is a personal money tracker (income, expenses, transfers, accounts,
+  budgets, categories, monthly/yearly reports) used by one person on 2-3 Android
+  phones. It is NOT a commercial product and has no backend.
+
+  Stack: React 19 + TypeScript (strict) + Vite 8, Tailwind CSS v4, React Router
+  (library mode, data router), Dexie (IndexedDB) for all persistence, Zod for
+  validation at every boundary (backups, AI output, native payloads); charts are
+  hand-built HTML/SVG (no chart lib), vite-plugin-pwa for installability/offline, Capacitor 9 to wrap
+  the same web build as an Android app for native-only features
+  (notification listener, home-screen widget). Vitest + Testing Library +
+  fake-indexeddb for tests. oxlint for linting. pnpm as package manager.
+
+  Data rules:
+  - All data stays on the device (IndexedDB). Sync between devices happens only
+    through explicit export/import of JSON backups.
+  - Money is stored as integer minor units (cents). Never use floats for money.
+  - IDs are client-generated (crypto.randomUUID()).
+  - The Anthropic API key is entered by the user in Settings, stored locally,
+    and is never included in backups or committed to the repo.
+
+  AI: Claude is called directly from the device with @anthropic-ai/sdk
+  (dangerouslyAllowBrowser) using structured outputs (zodOutputFormat). By
+  default, confident AI classifications (>= 0.8, valid category) are saved
+  automatically and can be undone from the inbox for 7 days; unclear ones wait
+  for review. AI output is always validated against on-device ids first.
+
+  UI: mobile-first, soft lavender background (#F3F1F8), white rounded cards,
+  ink text (#1D1C22), pastel green (#B8E293) as the leading accent and pink-lilac (#E5A9EF) as the supporting one (expense = pink, income and primary actions = green; green should dominate), pastel per-category tile colors,
+  green for income, orange-red for expenses/over-budget, round icon buttons and
+  pill chips, big tabular numbers, numeric keypad for amounts, blue-lavender
+  striped bars for non-highlighted chart values (highlight = pink stripes for expenses, green stripes for income). All code, docs and UI
+  copy are in English.
+
+rules:
+  proposal:
+    - State which capabilities need native (Capacitor) code versus plain web code.
+  design:
+    - Call out any data that leaves the device (e.g. requests to the Claude API) and how it is minimized.
+  tasks:
+    - Include test tasks for domain logic (money math, balances, budgets, reports, backup round-trips).

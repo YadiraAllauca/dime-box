@@ -1,0 +1,79 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/manrope';
+
+@theme {
+  --font-sans: 'Manrope Variable', ui-sans-serif, system-ui, sans-serif;
+
+  /* Soft lavender base with pastel accents (see design reference #4). */
+  --color-paper: #f3f1f8;
+  --color-surface: #ffffff;
+  --color-ink: #1d1c22;
+  --color-muted: #7b7986;
+  --color-line: #ebe9f1;
+  --color-chip: #f2f2f6;
+  /* Two pastel accents: green leads (income, primary actions), pink supports (expenses). */
+  --color-accent: #e5a9ef;
+  --color-accent-soft: #f4dcf7;
+  --color-accent-ink: #9a3cb3;
+  --color-gain: #3aa94a;
+  --color-gain-soft: #b8e293;
+  --color-gain-tint: #e7f4da;
+  --color-gain-ink: #2f7a38;
+  --color-loss: #ef5426;
+  --color-info: #3d6fd8;
+
+  --radius-tile: 1.25rem;
+  --radius-card: 2rem;
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    background: linear-gradient(180deg, #efecf8 0%, #f6f3f8 100%) fixed;
+  }
+  body {
+    @apply text-ink font-sans antialiased;
+    font-feature-settings: 'tnum' 1, 'ss01' 1;
+    overscroll-behavior-y: none;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@utility stripes {
+  background-image: repeating-linear-gradient(
+    135deg,
+    #cdd7f1 0 3px,
+    transparent 3px 8px
+  );
+}
+
+@utility stripes-accent {
+  background-image: repeating-linear-gradient(
+    135deg,
+    #eab8f2 0 3px,
+    #f6def9 3px 8px
+  );
+}
+
+@utility stripes-gain {
+  background-image: repeating-linear-gradient(
+    135deg,
+    #a9d985 0 3px,
+    #e2f2d2 3px 8px
+  );
+}
+
+@utility pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 0.75rem);
+}

@@ -1,0 +1,50 @@
+import type { Account, CaptureSuggestion, Category } from '@/domain/types'
+import { autoDecision } from './autoDecision'
+
+const acc = (id: string, archived = false): Account => ({ id, name: id, kind: 'card', currency: 'USD', initialBalance: 0, archived, createdAt: 0 })
+const cat = (id: string, kind: Category['kind']): Category => ({ id, name: id, kind, icon: 'x', archived: false, createdAt: 0 })
+const ctx = {
+  receivedAt: 1_000,
+  accounts: [acc('cash'), acc('visa'), acc('old', true)],
+  categories: [cat('subs', 'expense'), cat('salary', 'income')],
+  defaultAccountId: 'visa',
+}
+const s = (p: Partial<CaptureSuggestion>): CaptureSuggestion => ({
+  isTransaction: true,
+  type: 'expense',
+  amount: 2_499,
+  categoryId: 'subs',
+  accountId: 'cash',
+  payee: 'Megogo',
+  confidence: 0.95,
+  ...p,
+})
+
+describe('autoDecision', () => {
+  it('saves a confident expense with its own account and date fallback', () => {
+    expect(autoDecision(s({}), ctx)).toEqual({
+      action: 'save',
+      input: { type: 'expense', amount: 2_499, accountId: 'cash', categoryId: 'subs', payee: 'Megogo', date: 1_000 },
+    })
+  })
+
+  it('falls back to the default account, then the first active one', () => {
+    const d1 = autoDecision(s({ accountId: undefined }), ctx)
+    expect(d1.action === 'save' && d1.input.accountId).toBe('visa')
+    const d2 = autoDecision(s({ accountId: 'old' }), { ...ctx, defaultAccountId: 'old' })
+    expect(d2.action === 'save' && d2.input.accountId).toBe('cash')
+  })
+
+  it('sends unclear items to review', () => {
+    expect(autoDecision(s({ confidence: 0.6 }), ctx).action).toBe('review')
+    expect(autoDecision(s({ type: 'transfer' }), ctx).action).toBe('review')
+    expect(autoDecision(s({ categoryId: undefined }), ctx).action).toBe('review')
+    expect(autoDecision(s({ categoryId: 'salary' }), ctx).action).toBe('review') // kind mismatch
+    expect(autoDecision(s({}), { ...ctx, accounts: [] }).action).toBe('review')
+  })
+
+  it('dismisses confident non-transactions only', () => {
+    expect(autoDecision(s({ isTransaction: false, confidence: 0.95 }), ctx).action).toBe('dismiss')
+    expect(autoDecision(s({ isTransaction: false, confidence: 0.7 }), ctx).action).toBe('review')
+  })
+})

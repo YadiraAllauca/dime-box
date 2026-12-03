@@ -1,0 +1,59 @@
+import { createBackup, parseBackup, restoreBackup } from './backup'
+import { DimeBoxDB } from './db'
+
+let source: DimeBoxDB
+let target: DimeBoxDB
+
+beforeEach(async () => {
+  source = new DimeBoxDB(`src-${crypto.randomUUID()}`)
+  target = new DimeBoxDB(`dst-${crypto.randomUUID()}`)
+  await Promise.all([source.open(), target.open()])
+})
+
+afterEach(async () => {
+  await Promise.all([source.delete(), target.delete()])
+})
+
+describe('backup round-trip', () => {
+  it('seeds default categories and a cash account on first open', async () => {
+    expect(await source.categories.count()).toBeGreaterThan(20)
+    expect(await source.accounts.count()).toBe(1)
+  })
+
+  it('restores exactly what was exported and keeps secrets out', async () => {
+    const account = (await source.accounts.toArray())[0]!
+    const category = (await source.categories.where('kind').equals('expense').first())!
+    await source.transactions.add({
+      id: 't1',
+      type: 'expense',
+      amount: 1234,
+      accountId: account.id,
+      categoryId: category.id,
+      date: Date.now(),
+      source: 'manual',
+      createdAt: 0,
+      updatedAt: 0,
+    })
+    await source.settings.bulkPut([
+      { key: 'anthropicApiKey', value: 'sk-secret' },
+      { key: 'baseCurrency', value: 'PEN' },
+    ])
+    await target.settings.put({ key: 'anthropicApiKey', value: 'sk-device' })
+
+    const json = JSON.stringify(await createBackup(source))
+    expect(json).not.toContain('sk-secret')
+
+    await restoreBackup(parseBackup(json), target)
+
+    expect(await target.transactions.get('t1')).toMatchObject({ amount: 1234 })
+    expect(await target.categories.count()).toBe(await source.categories.count())
+    expect(await target.accounts.count()).toBe(1)
+    expect((await target.settings.get('baseCurrency'))?.value).toBe('PEN')
+    expect((await target.settings.get('anthropicApiKey'))?.value).toBe('sk-device')
+  })
+
+  it('rejects files that are not backups', () => {
+    expect(() => parseBackup('{"hello":1}')).toThrow(/not a valid Dime Box backup/)
+    expect(() => parseBackup('nope')).toThrow(/not valid JSON/)
+  })
+})

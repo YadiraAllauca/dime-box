@@ -1,0 +1,22 @@
+## ADDED Requirements
+
+### Requirement: Claude extraction
+When an API key is configured, the system SHALL send the captured text, the active category ids and names, and the active account ids, names and card digits to the selected Claude model and request a structured result: whether it is a transaction, type, amount as written, currency, payee, category id, account id, date and confidence. No other data SHALL be sent.
+
+#### Scenario: Classify a card notification
+- **WHEN** the text "You paid $24.99 at Megogo with card ending 7024" is classified
+- **THEN** the suggestion is an expense of 2499 minor units, payee Megogo, on the account whose digits are 7024
+
+### Requirement: Output validation
+The system MUST parse the amount with its own money parser, drop category ids that don't exist or whose kind contradicts the type, drop unknown account ids, clamp confidence to 0..1, and mark the result as not a transaction when no amount is found.
+
+#### Scenario: Hallucinated id
+- **WHEN** the model returns an account id that doesn't exist
+- **THEN** the suggestion has no account and the user picks one
+
+### Requirement: Configuration and failure
+The API key SHALL be entered in Settings and stored only on the device. Without a key, classification SHALL be disabled with a link to Settings. Network, API or refusal errors SHALL mark the item `failed` with a readable message and allow retry. The AI SDK SHALL be loaded only when classification runs.
+
+#### Scenario: No key
+- **WHEN** no API key is saved
+- **THEN** the inbox explains how to enable AI and items stay pending

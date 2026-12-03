@@ -1,0 +1,161 @@
+import {
+  eachMonthOfInterval,
+  endOfMonth,
+  endOfYear,
+  format,
+  startOfMonth,
+  startOfYear,
+} from 'date-fns'
+import type { Account, Budget, Minor, Transaction } from './types'
+
+export interface Period {
+  start: number
+  end: number
+}
+
+export function monthPeriod(date: Date | number): Period {
+  return { start: startOfMonth(date).getTime(), end: endOfMonth(date).getTime() }
+}
+
+export function yearPeriod(date: Date | number): Period {
+  return { start: startOfYear(date).getTime(), end: endOfYear(date).getTime() }
+}
+
+export function inPeriod(t: Pick<Transaction, 'date'>, p: Period): boolean {
+  return t.date >= p.start && t.date <= p.end
+}
+
+/** Signed effect of a transaction on one account. */
+export function effectOn(accountId: string, t: Transaction): Minor {
+  if (t.type === 'income') return t.accountId === accountId ? t.amount : 0
+  if (t.type === 'expense') return t.accountId === accountId ? -t.amount : 0
+  // transfer
+  let delta = 0
+  if (t.accountId === accountId) delta -= t.amount
+  if (t.toAccountId === accountId) delta += t.amount
+  return delta
+}
+
+export function accountBalance(account: Account, txs: readonly Transaction[]): Minor {
+  return txs.reduce((sum, t) => sum + effectOn(account.id, t), account.initialBalance)
+}
+
+export function balances(accounts: readonly Account[], txs: readonly Transaction[]): Map<string, Minor> {
+  const map = new Map<string, Minor>(accounts.map((a) => [a.id, a.initialBalance]))
+  for (const t of txs) {
+    for (const id of [t.accountId, t.toAccountId]) {
+      if (id && map.has(id)) map.set(id, map.get(id)! + effectOn(id, t))
+    }
+  }
+  return map
+}
+
+export interface Totals {
+  income: Minor
+  expense: Minor
+  net: Minor
+}
+
+/** Income/expense totals. Transfers move money between own accounts and are excluded. */
+export function totals(txs: readonly Transaction[], p?: Period): Totals {
+  let income = 0
+  let expense = 0
+  for (const t of txs) {
+    if (p && !inPeriod(t, p)) continue
+    if (t.type === 'income') income += t.amount
+    else if (t.type === 'expense') expense += t.amount
+  }
+  return { income, expense, net: income - expense }
+}
+
+export function spentByCategory(txs: readonly Transaction[], p: Period, type: 'income' | 'expense' = 'expense'): Map<string, Minor> {
+  const map = new Map<string, Minor>()
+  for (const t of txs) {
+    if (t.type !== type || !inPeriod(t, p) || !t.categoryId) continue
+    map.set(t.categoryId, (map.get(t.categoryId) ?? 0) + t.amount)
+  }
+  return map
+}
+
+export interface BudgetProgress {
+  budget: Budget
+  spent: Minor
+  remaining: Minor
+  /** 0..n, 1 means exactly on the limit. */
+  ratio: number
+  status: 'ok' | 'warning' | 'over'
+}
+
+export function budgetProgress(budget: Budget, txs: readonly Transaction[], now: Date | number = Date.now()): BudgetProgress {
+  const p = budget.period === 'monthly' ? monthPeriod(now) : yearPeriod(now)
+  const spent = spentByCategory(txs, p).get(budget.categoryId) ?? 0
+  const ratio = budget.limit > 0 ? spent / budget.limit : 0
+  return {
+    budget,
+    spent,
+    remaining: budget.limit - spent,
+    ratio,
+    status: ratio > 1 ? 'over' : ratio >= 0.8 ? 'warning' : 'ok',
+  }
+}
+
+export interface MonthBucket extends Totals {
+  key: string
+  label: string
+  start: number
+}
+
+/** Monthly income/expense series for the year containing `date`. */
+export function monthlySeries(txs: readonly Transaction[], year: Date | number): MonthBucket[] {
+  const y = yearPeriod(year)
+  const buckets = eachMonthOfInterval({ start: y.start, end: y.end }).map<MonthBucket>((m) => ({
+    key: format(m, 'yyyy-MM'),
+    label: format(m, 'MMM'),
+    start: m.getTime(),
+    income: 0,
+    expense: 0,
+    net: 0,
+  }))
+  for (const t of txs) {
+    if (!inPeriod(t, y) || t.type === 'transfer') continue
+    const b = buckets[new Date(t.date).getMonth()]!
+    if (t.type === 'income') b.income += t.amount
+    else b.expense += t.amount
+  }
+  for (const b of buckets) b.net = b.income - b.expense
+  return buckets
+}
+
+export function budgetPeriodKey(period: Budget['period'], now: Date | number): string {
+  return format(now, period === 'monthly' ? 'yyyy-MM' : 'yyyy')
+}
+
+export interface BudgetAlert {
+  key: string
+  level: 'warning' | 'over'
+  progress: BudgetProgress
+}
+
+/**
+ * Alerts for budgets that reached `warning` or `over` in the current period
+ * and haven't been announced yet. A budget that jumps straight to `over`
+ * yields only the `over` alert (and marks `warning` as sent too).
+ */
+export function pendingBudgetAlerts(
+  progress: readonly BudgetProgress[],
+  sent: ReadonlySet<string>,
+  now: Date | number = Date.now(),
+): { alerts: BudgetAlert[]; keys: string[] } {
+  const alerts: BudgetAlert[] = []
+  const keys: string[] = []
+  for (const p of progress) {
+    if (p.status === 'ok') continue
+    const base = `${p.budget.id}:${budgetPeriodKey(p.budget.period, now)}`
+    const levelKey = `${base}:${p.status}`
+    if (sent.has(levelKey)) continue
+    keys.push(levelKey)
+    if (p.status === 'over' && !sent.has(`${base}:warning`)) keys.push(`${base}:warning`)
+    alerts.push({ key: levelKey, level: p.status, progress: p })
+  }
+  return { alerts, keys }
+}

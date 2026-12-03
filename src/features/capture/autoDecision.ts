@@ -1,0 +1,58 @@
+import type { Account, CaptureSuggestion, Category } from '@/domain/types'
+
+export const AUTO_SAVE_MIN_CONFIDENCE = 0.8
+export const AUTO_DISMISS_MIN_CONFIDENCE = 0.9
+
+export interface AutoSaveInput {
+  type: 'income' | 'expense'
+  amount: number
+  accountId: string
+  categoryId: string
+  payee?: string
+  date: number
+}
+
+export type AutoDecision =
+  | { action: 'save'; input: AutoSaveInput }
+  | { action: 'dismiss' }
+  | { action: 'review'; reason: string }
+
+/** Decide what to do with a classified capture when auto-save is on. Pure. */
+export function autoDecision(
+  s: CaptureSuggestion,
+  ctx: {
+    receivedAt: number
+    accounts: readonly Account[]
+    categories: readonly Category[]
+    defaultAccountId?: string | undefined
+  },
+): AutoDecision {
+  if (!s.isTransaction) {
+    return s.confidence >= AUTO_DISMISS_MIN_CONFIDENCE ? { action: 'dismiss' } : { action: 'review', reason: 'Unsure if this is a transaction' }
+  }
+  if (s.confidence < AUTO_SAVE_MIN_CONFIDENCE) return { action: 'review', reason: 'Low confidence' }
+  if (s.type === 'transfer') return { action: 'review', reason: 'Transfers need both accounts' }
+  if (!(s.amount > 0)) return { action: 'review', reason: 'No amount' }
+
+  const category = s.categoryId ? ctx.categories.find((c) => c.id === s.categoryId && !c.archived) : undefined
+  if (!category || category.kind !== s.type) return { action: 'review', reason: 'No category' }
+
+  const active = ctx.accounts.filter((a) => !a.archived)
+  const account =
+    active.find((a) => a.id === s.accountId) ??
+    active.find((a) => a.id === ctx.defaultAccountId) ??
+    active[0]
+  if (!account) return { action: 'review', reason: 'No account' }
+
+  return {
+    action: 'save',
+    input: {
+      type: s.type,
+      amount: s.amount,
+      accountId: account.id,
+      categoryId: category.id,
+      ...(s.payee ? { payee: s.payee } : {}),
+      date: s.date ?? ctx.receivedAt,
+    },
+  }
+}

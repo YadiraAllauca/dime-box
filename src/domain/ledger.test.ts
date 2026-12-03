@@ -1,0 +1,109 @@
+import { accountBalance, balances, budgetProgress, monthlySeries, monthPeriod, pendingBudgetAlerts, spentByCategory, totals } from './ledger'
+import type { Account, Budget, Transaction } from './types'
+
+const acc = (id: string, initial = 0): Account => ({
+  id,
+  name: id,
+  kind: 'bank',
+  currency: 'USD',
+  initialBalance: initial,
+  archived: false,
+  createdAt: 0,
+})
+
+let n = 0
+const tx = (p: Partial<Transaction> & Pick<Transaction, 'type' | 'amount' | 'accountId'>): Transaction => ({
+  id: String(n++),
+  date: new Date(2026, 5, 10).getTime(),
+  source: 'manual',
+  createdAt: 0,
+  updatedAt: 0,
+  ...p,
+})
+
+const txs = [
+  tx({ type: 'income', amount: 100_000, accountId: 'a', categoryId: 'salary' }),
+  tx({ type: 'expense', amount: 2_500, accountId: 'a', categoryId: 'food' }),
+  tx({ type: 'expense', amount: 1_500, accountId: 'b', categoryId: 'food' }),
+  tx({ type: 'transfer', amount: 10_000, accountId: 'a', toAccountId: 'b' }),
+  tx({ type: 'expense', amount: 9_999, accountId: 'a', categoryId: 'food', date: new Date(2026, 4, 1).getTime() }),
+]
+
+describe('balances', () => {
+  it('applies income, expense and both sides of a transfer', () => {
+    expect(accountBalance(acc('a', 5_000), txs)).toBe(5_000 + 100_000 - 2_500 - 10_000 - 9_999)
+    expect(accountBalance(acc('b'), txs)).toBe(-1_500 + 10_000)
+    const map = balances([acc('a', 5_000), acc('b')], txs)
+    expect(map.get('a')).toBe(82_501)
+    expect(map.get('b')).toBe(8_500)
+  })
+})
+
+describe('totals', () => {
+  it('excludes transfers and respects the period', () => {
+    const june = monthPeriod(new Date(2026, 5, 15))
+    expect(totals(txs, june)).toEqual({ income: 100_000, expense: 4_000, net: 96_000 })
+  })
+})
+
+describe('spentByCategory', () => {
+  it('groups expenses in the period', () => {
+    const june = monthPeriod(new Date(2026, 5, 15))
+    expect(spentByCategory(txs, june).get('food')).toBe(4_000)
+  })
+})
+
+describe('budgetProgress', () => {
+  it('flags warning at 80% and over above 100%', () => {
+    const b = (limit: number): Budget => ({ id: 'x', categoryId: 'food', limit, period: 'monthly', createdAt: 0 })
+    const now = new Date(2026, 5, 20)
+    expect(budgetProgress(b(10_000), txs, now).status).toBe('ok')
+    expect(budgetProgress(b(5_000), txs, now).status).toBe('warning')
+    expect(budgetProgress(b(3_000), txs, now)).toMatchObject({ status: 'over', spent: 4_000, remaining: -1_000 })
+  })
+})
+
+describe('monthlySeries', () => {
+  it('returns 12 buckets with per-month totals', () => {
+    const s = monthlySeries(txs, new Date(2026, 0, 1))
+    expect(s).toHaveLength(12)
+    expect(s[4]).toMatchObject({ label: 'May', expense: 9_999 })
+    expect(s[5]).toMatchObject({ label: 'Jun', income: 100_000, expense: 4_000 })
+  })
+})
+
+describe('pendingBudgetAlerts', () => {
+  const now = new Date(2026, 5, 20)
+  const b = (limit: number): Budget => ({ id: 'food-b', categoryId: 'food', limit, period: 'monthly', createdAt: 0 })
+
+  it('alerts once per level and period', () => {
+    const p = [budgetProgress(b(5_000), txs, now)] // 80% → warning
+    const first = pendingBudgetAlerts(p, new Set(), now)
+    expect(first.alerts.map((a) => a.level)).toEqual(['warning'])
+    expect(first.keys).toEqual(['food-b:2026-06:warning'])
+    expect(pendingBudgetAlerts(p, new Set(first.keys), now).alerts).toHaveLength(0)
+  })
+
+  it('escalates from warning to over', () => {
+    const over = [budgetProgress(b(3_000), txs, now)]
+    const r = pendingBudgetAlerts(over, new Set(['food-b:2026-06:warning']), now)
+    expect(r.alerts.map((a) => a.level)).toEqual(['over'])
+    expect(r.keys).toEqual(['food-b:2026-06:over'])
+  })
+
+  it('going straight to over marks warning as sent too', () => {
+    const r = pendingBudgetAlerts([budgetProgress(b(3_000), txs, now)], new Set(), now)
+    expect(r.alerts).toHaveLength(1)
+    expect(r.keys).toEqual(['food-b:2026-06:over', 'food-b:2026-06:warning'])
+  })
+
+  it('fires again in a new period', () => {
+    const p = [budgetProgress(b(3_000), txs, now)]
+    const r = pendingBudgetAlerts(p, new Set(['food-b:2026-05:over', 'food-b:2026-05:warning']), now)
+    expect(r.alerts).toHaveLength(1)
+  })
+
+  it('ignores budgets that are ok', () => {
+    expect(pendingBudgetAlerts([budgetProgress(b(100_000), txs, now)], new Set(), now).alerts).toHaveLength(0)
+  })
+})

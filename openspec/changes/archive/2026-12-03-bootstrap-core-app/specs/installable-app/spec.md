@@ -1,0 +1,29 @@
+## ADDED Requirements
+
+### Requirement: Installable and offline
+The app SHALL ship a web manifest (name, icons, standalone display, shortcuts for new expense and new income) and a service worker that precaches the app shell so that every screen except AI classification works offline.
+
+#### Scenario: Offline use
+- **WHEN** the installed app is opened without connectivity
+- **THEN** the user can view and add transactions
+
+### Requirement: Updates
+When a new version has been downloaded the app SHALL offer "Update" and "Later" instead of reloading on its own.
+
+#### Scenario: New version available
+- **WHEN** a new service worker is waiting
+- **THEN** a banner offers to update now
+
+### Requirement: Persistent storage
+On startup the app SHALL request persistent storage so the browser does not evict the database under storage pressure.
+
+#### Scenario: Startup
+- **WHEN** the app starts
+- **THEN** it calls `navigator.storage.persist()` if available
+
+### Requirement: Android build
+The same web build SHALL be packaged as an Android app through Capacitor (`appId: app.dimebox`).
+
+#### Scenario: Sync Android project
+- **WHEN** the developer runs `pnpm android:sync`
+- **THEN** the web build is copied into the Android project

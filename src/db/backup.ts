@@ -1,0 +1,161 @@
+import { z } from 'zod'
+import { db, type DimeBoxDB } from './db'
+import { DEVICE_ONLY_SETTING_KEYS } from './settings'
+
+export const BACKUP_FORMAT = 'dime-box-backup'
+export const BACKUP_VERSION = 1
+
+const minor = z.number().int()
+const id = z.string().min(1)
+
+const account = z.object({
+  id,
+  name: z.string(),
+  kind: z.enum(['cash', 'bank', 'card', 'savings', 'wallet', 'other']),
+  currency: z.string().length(3),
+  initialBalance: minor,
+  mask: z.string().optional(),
+  archived: z.boolean(),
+  createdAt: z.number(),
+})
+
+const category = z.object({
+  id,
+  name: z.string(),
+  kind: z.enum(['income', 'expense']),
+  icon: z.string(),
+  color: z.string().optional(),
+  parentId: z.string().optional(),
+  archived: z.boolean(),
+  createdAt: z.number(),
+})
+
+const transaction = z.object({
+  id,
+  type: z.enum(['income', 'expense', 'transfer']),
+  amount: minor.nonnegative(),
+  accountId: id,
+  toAccountId: z.string().optional(),
+  categoryId: z.string().optional(),
+  date: z.number(),
+  payee: z.string().optional(),
+  note: z.string().optional(),
+  source: z.enum(['manual', 'capture']),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+})
+
+const budget = z.object({
+  id,
+  categoryId: id,
+  limit: minor.nonnegative(),
+  period: z.enum(['monthly', 'yearly']),
+  createdAt: z.number(),
+})
+
+const setting = z.object({ key: z.string(), value: z.unknown() })
+
+export const backupSchema = z.object({
+  format: z.literal(BACKUP_FORMAT),
+  version: z.literal(BACKUP_VERSION),
+  exportedAt: z.number(),
+  data: z.object({
+    accounts: z.array(account),
+    categories: z.array(category),
+    transactions: z.array(transaction),
+    budgets: z.array(budget),
+    settings: z.array(setting),
+  }),
+})
+
+export type Backup = z.infer<typeof backupSchema>
+
+/** Snapshot of everything except device-only settings (API key, alert state) and the capture inbox. */
+export async function createBackup(database: DimeBoxDB = db): Promise<Backup> {
+  const [accounts, categories, transactions, budgets, settings] = await Promise.all([
+    database.accounts.toArray(),
+    database.categories.toArray(),
+    database.transactions.toArray(),
+    database.budgets.toArray(),
+    database.settings.toArray(),
+  ])
+  return {
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    exportedAt: Date.now(),
+    data: {
+      accounts,
+      categories,
+      transactions,
+      budgets,
+      settings: settings.filter((s) => !DEVICE_ONLY_SETTING_KEYS.has(s.key)),
+    },
+  }
+}
+
+export function parseBackup(json: string): Backup {
+  let raw: unknown
+  try {
+    raw = JSON.parse(json)
+  } catch {
+    throw new Error('The file is not valid JSON.')
+  }
+  const result = backupSchema.safeParse(raw)
+  if (!result.success) {
+    throw new Error(`This is not a valid Dime Box backup: ${z.prettifyError(result.error)}`)
+  }
+  return result.data
+}
+
+/**
+ * Replace all ledger data with the backup in one transaction.
+ * Secrets already stored on this device are kept.
+ */
+export async function restoreBackup(backup: Backup, database: DimeBoxDB = db): Promise<void> {
+  const { data } = backup
+  await database.transaction(
+    'rw',
+    [database.accounts, database.categories, database.transactions, database.budgets, database.settings],
+    async () => {
+      await Promise.all([
+        database.accounts.clear(),
+        database.categories.clear(),
+        database.transactions.clear(),
+        database.budgets.clear(),
+      ])
+      const settingKeys = (await database.settings.toCollection().primaryKeys()).filter(
+        (k) => !DEVICE_ONLY_SETTING_KEYS.has(k),
+      )
+      await database.settings.bulkDelete(settingKeys)
+      await database.accounts.bulkAdd(data.accounts)
+      await database.categories.bulkAdd(data.categories)
+      await database.transactions.bulkAdd(data.transactions)
+      await database.budgets.bulkAdd(data.budgets)
+      await database.settings.bulkPut(data.settings.filter((s) => !DEVICE_ONLY_SETTING_KEYS.has(s.key)))
+    },
+  )
+}
+
+export function backupFileName(date = new Date()): string {
+  return `dime-box-backup-${date.toISOString().slice(0, 10)}.json`
+}
+
+/** Share the file (Android share sheet → Drive, e-mail, etc.) or fall back to a download. */
+export async function exportBackupFile(): Promise<void> {
+  const backup = await createBackup()
+  const file = new File([JSON.stringify(backup, null, 2)], backupFileName(), { type: 'application/json' })
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: 'Dime Box backup' })
+      return
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return
+    }
+  }
+  const url = URL.createObjectURL(file)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = file.name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1_000)
+}
