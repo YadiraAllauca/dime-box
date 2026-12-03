@@ -1,6 +1,6 @@
 import { format } from 'date-fns'
-import { ArrowDownLeft, ArrowUpRight, Camera, ImagePlus, Inbox, Loader2, Mic } from 'lucide-react'
-import { useScreenshotPicker } from '@/features/screenshot/useScreenshotPicker'
+import { ArrowDownLeft, ArrowUpRight, Inbox } from 'lucide-react'
+import { QuickAddSheet, type QuickAddType } from './QuickAddSheet'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useBalances, useCaptures, useCategoryMap, useTransactions } from '@/db/hooks'
@@ -23,7 +23,7 @@ export function HomePage() {
   const atRisk = useBudgetProgress().filter((p) => p.status !== 'ok')
   const accountMap = new Map(accounts.map((a) => [a.id, a]))
   const m = totals(monthTxs)
-  const shot = useScreenshotPicker()
+  const [adding, setAdding] = useState<QuickAddType>()
   const currency = settings.baseCurrency
   const initial = (settings.displayName || 'D').slice(0, 1).toUpperCase()
 
@@ -34,22 +34,12 @@ export function HomePage() {
           {initial}
         </Link>
         <div className="flex gap-2">
-        {shot.input}
-        <button type="button" onClick={shot.openCamera} disabled={shot.preparing} aria-label="Take a photo" className={round}>
-          <Camera className="size-5" />
-        </button>
-        <button type="button" onClick={shot.open} disabled={shot.preparing} aria-label="Add a screenshot" className={round}>
-          {shot.preparing ? <Loader2 className="size-5 animate-spin" /> : <ImagePlus className="size-5" />}
-        </button>
-        <Link to="/voice" aria-label="Voice entry" className={round}>
-          <Mic className="size-5" />
-        </Link>
         <Link
           to="/capture"
           aria-label={`Inbox, ${pending.length} to review`}
           className={`relative ${round}`}
         >
-          <Inbox className="size-5" />
+          <Inbox className="size-6" />
           {pending.length > 0 && (
             <span className="absolute -top-1.5 -right-1.5 grid min-w-6 place-items-center rounded-full bg-loss px-1.5 text-xs font-bold text-white">
               {pending.length}
@@ -59,22 +49,24 @@ export function HomePage() {
         </div>
       </header>
 
+      <QuickAddSheet type={adding} onClose={() => setAdding(undefined)} />
+
       <p className="mt-8 text-[15px] text-muted">Total balance</p>
       <BigAmount minor={total} currency={currency} className="block text-[44px] leading-tight" muted="text-muted" />
 
       <div className="mt-6 grid grid-cols-2 gap-2.5">
-        <Link to="/new?type=expense" className="flex h-[72px] items-center gap-3 rounded-full bg-accent p-2 pr-4 font-semibold">
+        <button type="button" onClick={() => setAdding('expense')} aria-haspopup="dialog" className="flex h-[72px] items-center gap-3 rounded-full bg-accent p-2 pr-4 text-left font-semibold">
           <span className="grid size-14 place-items-center rounded-full bg-surface">
             <ArrowUpRight className="size-6" />
           </span>
           Expense
-        </Link>
-        <Link to="/new?type=income" className="flex h-[72px] items-center gap-3 rounded-full bg-gain-soft p-2 pr-4 font-semibold">
+        </button>
+        <button type="button" onClick={() => setAdding('income')} aria-haspopup="dialog" className="flex h-[72px] items-center gap-3 rounded-full bg-gain-soft p-2 pr-4 text-left font-semibold">
           <span className="grid size-14 place-items-center rounded-full bg-surface">
             <ArrowDownLeft className="size-6" />
           </span>
           Income
-        </Link>
+        </button>
       </div>
 
       <Link to="/reports" className="mt-3 flex items-center justify-between rounded-tile bg-surface px-5 py-4">
@@ -106,12 +98,14 @@ export function HomePage() {
               const Icon = status.icon
               const name = categories.get(p.budget.categoryId)?.name ?? 'Category'
               return (
-                <li key={p.budget.id} className="flex items-center gap-3 text-sm">
+                <li key={p.budget.id}>
+                  <Link to={`/budgets/${p.budget.id}`} className="flex items-center gap-3 text-sm">
                   <Icon className={`size-5 shrink-0 ${status.className}`} aria-hidden />
                   <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
                   <span className={`font-semibold tabular-nums ${status.className}`}>
                     {p.remaining < 0 ? `${formatMoney(-p.remaining, currency)} over` : `${formatMoney(p.remaining, currency)} left`}
                   </span>
+                  </Link>
                 </li>
               )
             })}
@@ -145,4 +139,4 @@ export function HomePage() {
   )
 }
 
-const round = 'grid size-12 place-items-center rounded-full bg-surface disabled:opacity-60'
+const round = 'grid size-14 place-items-center rounded-full bg-surface'

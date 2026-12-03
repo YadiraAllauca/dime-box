@@ -1,9 +1,10 @@
 import { clsx } from 'clsx'
 import { format } from 'date-fns'
-import { CircleAlert, Plus, TriangleAlert } from 'lucide-react'
+import { ChevronRight, CircleAlert, Plus, TriangleAlert } from 'lucide-react'
+import { Link } from 'react-router'
 import { useState } from 'react'
 import { useBudgets, useCategoryMap, useCategories } from '@/db/hooks'
-import { deleteBudget, saveBudget } from '@/db/repo'
+import { saveBudget } from '@/db/repo'
 import { useSettings } from '@/db/settings'
 import type { BudgetProgress } from '@/domain/ledger'
 import { formatMoney, parseAmount } from '@/domain/money'
@@ -89,7 +90,7 @@ function BudgetCard({ progress: p, name, fill, icon, currency }: { progress: Bud
   const status = STATUS_LABEL[p.status]
   const StatusIcon = status.icon
   return (
-    <div className={clsx('rounded-card bg-surface p-4', p.status === 'over' && 'ring-2 ring-loss/40')}>
+    <Link to={`/budgets/${p.budget.id}`} className={clsx('block rounded-card bg-surface p-4', p.status === 'over' && 'ring-2 ring-loss/40')}>
       <div className="flex items-center gap-4">
         <IconTile icon={icon} fill={fill} />
         <div className="min-w-0 flex-1">
@@ -98,13 +99,7 @@ function BudgetCard({ progress: p, name, fill, icon, currency }: { progress: Bud
             {formatMoney(p.spent, currency)} of {formatMoney(p.budget.limit, currency)} {p.budget.period === 'monthly' ? 'this month' : 'this year'}
           </p>
         </div>
-        <button
-          type="button"
-          className="text-sm font-medium text-muted"
-          onClick={() => confirm(`Remove the ${name} budget?`) && deleteBudget(p.budget.id)}
-        >
-          Remove
-        </button>
+        <ChevronRight className="size-5 text-muted" aria-hidden />
       </div>
       <div className="mt-3 h-3 overflow-hidden rounded-full stripes" aria-hidden>
         <div
@@ -120,7 +115,7 @@ function BudgetCard({ progress: p, name, fill, icon, currency }: { progress: Bud
           <StatusIcon className="size-4" aria-hidden /> {status.label}
         </span>
       </div>
-    </div>
+    </Link>
   )
 }
 

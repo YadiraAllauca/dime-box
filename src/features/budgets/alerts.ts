@@ -59,7 +59,9 @@ async function evaluate(progress: readonly BudgetProgress[]): Promise<AlertMessa
 
   const [settings, categories] = await Promise.all([getSettings(), db.categories.toArray()])
   const names = new Map(categories.map((c) => [c.id, c.name]))
-  const messages = alerts.map((a) => alertMessage(a, names.get(a.progress.budget.categoryId) ?? 'A category', settings.baseCurrency))
+  const messages = alerts.map((a) =>
+    alertMessage(a, names.get(a.progress.budget.categoryId) ?? 'A category', settings.baseCurrency),
+  )
   if (settings.budgetNotifications) void showPhoneNotifications(messages).catch(() => undefined)
   return messages
 }

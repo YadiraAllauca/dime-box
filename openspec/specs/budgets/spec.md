@@ -53,3 +53,10 @@ The user SHALL be able to turn on phone notifications for budget alerts in Setti
 - **WHEN** the user turns notifications on and denies permission
 - **THEN** the setting turns off again with a message, and in-app alerts keep working
 
+### Requirement: Budget detail
+Tapping a budget SHALL open its detail. The detail SHALL show its progress, let the user edit the limit and period or remove the budget, and list the expenses counted in the current period, with an option to list every expense in its category.
+
+#### Scenario: See what was spent
+- **WHEN** the user taps the Groceries budget
+- **THEN** the grocery expenses of this month are listed, newest first
+

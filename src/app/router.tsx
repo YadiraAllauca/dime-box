@@ -9,7 +9,10 @@ import { VoicePage } from '@/features/voice/VoicePage'
 import { CategoriesPage } from '@/features/categories/CategoriesPage'
 import { HomePage } from '@/features/home/HomePage'
 import { ReportsPage } from '@/features/reports/ReportsPage'
+import { ImportMyMoneyPage } from '@/features/import/ImportMyMoneyPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
+import { AccountDetailPage } from '@/features/accounts/AccountDetailPage'
+import { BudgetDetailPage } from '@/features/budgets/BudgetDetailPage'
 import { TransactionEditor } from '@/features/transactions/TransactionEditor'
 import { TransactionsPage } from '@/features/transactions/TransactionsPage'
 import { Layout } from './Layout'
@@ -25,8 +28,10 @@ export const router = createBrowserRouter([
       { path: 'reports', element: <ReportsPage /> },
       { path: 'accounts', element: <AccountsPage /> },
       { path: 'accounts/new', element: <AccountForm /> },
-      { path: 'accounts/:id', element: <AccountForm /> },
+      { path: 'accounts/:id', element: <AccountDetailPage /> },
+      { path: 'accounts/:id/edit', element: <AccountForm /> },
       { path: 'budgets', element: <BudgetsPage /> },
+      { path: 'budgets/:id', element: <BudgetDetailPage /> },
       { path: 'categories', element: <CategoriesPage /> },
       { path: 'capture', element: <CapturePage /> },
       { path: 'capture/share', element: <ShareTargetPage /> },
@@ -35,6 +40,7 @@ export const router = createBrowserRouter([
       { path: 'screenshot', element: <ScreenshotPage /> },
       { path: 'screenshot/:id', element: <ScreenshotPage /> },
       { path: 'settings', element: <SettingsPage /> },
+      { path: 'settings/import', element: <ImportMyMoneyPage /> },
     ],
   },
 ])

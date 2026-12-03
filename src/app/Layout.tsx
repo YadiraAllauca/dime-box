@@ -15,7 +15,7 @@ const TABS = [
 ]
 
 /** Focused flows hide the tab bar so their primary button is never covered. */
-const FOCUSED = [/^\/new$/, /^\/transactions\/[^/]+$/, /^\/accounts\/[^/]+$/, /^\/voice$/, /^\/screenshot(\/[^/]+)?$/, /^\/photo$/]
+const FOCUSED = [/^\/new$/, /^\/transactions\/[^/]+$/, /^\/accounts\/(new|[^/]+\/edit)$/, /^\/voice$/, /^\/screenshot(\/[^/]+)?$/, /^\/photo$/]
 
 export function Layout() {
   const { pathname } = useLocation()

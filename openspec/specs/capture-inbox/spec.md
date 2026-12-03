@@ -116,3 +116,10 @@ The app SHALL offer a camera screen that starts the rear camera as soon as it op
 - **WHEN** the user picks "Take a photo" from the app icon menu
 - **THEN** the camera viewfinder is already showing, and one tap on the shutter records the receipt
 
+### Requirement: Quick add sheet
+Tapping Expense or Income on Home SHALL open a sheet with four options: type it (the keypad for that type), Photo, Screenshot and Voice. Photo, Screenshot and Voice SHALL behave like the corresponding shortcuts. The sheet SHALL close on Close, Back, or a tap outside it.
+
+#### Scenario: Expense from a receipt
+- **WHEN** the user taps Expense and then Photo
+- **THEN** the camera opens, and the photo is read and saved as in the photo flow
+
