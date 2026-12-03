@@ -24,6 +24,11 @@ export function useCategoryMap(): Map<string, Category> {
   return useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
 }
 
+export function useAccountMap(): Map<string, Account> {
+  const accounts = useAccounts(true)
+  return useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts])
+}
+
 /** Transactions, newest first. Pass a period to limit the range. */
 export function useTransactions(period?: Period): Transaction[] {
   return (

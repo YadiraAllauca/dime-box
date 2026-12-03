@@ -37,7 +37,6 @@ describe('autoDecision', () => {
 
   it('sends unclear items to review', () => {
     expect(autoDecision(s({ confidence: 0.6 }), ctx).action).toBe('review')
-    expect(autoDecision(s({ type: 'transfer' }), ctx).action).toBe('review')
     expect(autoDecision(s({ categoryId: undefined }), ctx).action).toBe('review')
     expect(autoDecision(s({ categoryId: 'salary' }), ctx).action).toBe('review') // kind mismatch
     expect(autoDecision(s({}), { ...ctx, accounts: [] }).action).toBe('review')
@@ -55,5 +54,15 @@ describe('autoDecision', () => {
     expect(autoDecision(s({ date: day }), { ...ctx, existing })).toEqual({ action: 'review', reason: 'Possible duplicate' })
     expect(autoDecision(s({ date: day, amount: 2_500 }), { ...ctx, existing }).action).toBe('save')
     expect(autoDecision(s({ date: new Date(2026, 11, 6).getTime() }), { ...ctx, existing }).action).toBe('save')
+  })
+
+  it('saves confident transfers between two different active accounts', () => {
+    expect(autoDecision(s({ type: 'transfer', categoryId: undefined, accountId: 'cash', toAccountId: 'visa' }), ctx)).toEqual({
+      action: 'save',
+      input: { type: 'transfer', amount: 2_499, accountId: 'cash', toAccountId: 'visa', date: 1_000 },
+    })
+    expect(autoDecision(s({ type: 'transfer', accountId: 'cash' }), ctx).action).toBe('review')
+    expect(autoDecision(s({ type: 'transfer', accountId: 'cash', toAccountId: 'cash' }), ctx).action).toBe('review')
+    expect(autoDecision(s({ type: 'transfer', accountId: 'cash', toAccountId: 'old' }), ctx).action).toBe('review')
   })
 })

@@ -17,26 +17,27 @@ export const ClassificationSchema = z.object({
   currency: z.string().describe('ISO 4217 code if identifiable, else empty.'),
   payee: z.string().describe('Merchant, sender or recipient. Empty if unknown.'),
   category_id: z.string().describe('One of the provided category ids, or empty.'),
-  account_id: z.string().describe('One of the provided account ids if the message clearly names it (e.g. card ending digits), else empty.'),
+  account_id: z.string().describe('One of the provided account ids if the text names it (bank, card digits, "cash", "visa"), else empty. For transfers: the source account.'),
+  to_account_id: z.string().describe('Transfers only: the destination account id, else empty.'),
   date: z.string().describe('ISO 8601 date (YYYY-MM-DD) or date-time if the text gives or implies one ("yesterday"), else empty.'),
   confidence: z.number().describe('0 to 1.'),
 })
 
 export type Classification = z.infer<typeof ClassificationSchema>
 
-/** Screenshots can show many movements (e.g. a bank app's list). */
+/** A capture can hold several movements: a bank app's list, or "25 on lunch and 10 on a taxi". */
 export const ExtractionSchema = z.object({
   transactions: z
     .array(
       ClassificationSchema.extend({
-        line: z.string().describe('The text of this movement as seen in the image, one line.'),
+        line: z.string().describe('The part of the input this movement comes from, one short line.'),
       }),
     )
-    .describe('Every money movement visible in the image, top to bottom. Empty if there are none.'),
+    .describe('Every money movement in the input, in order. Empty if there are none (OTPs, promos, balance-only alerts).'),
 })
 
 export type Extraction = z.infer<typeof ExtractionSchema>
-export const MAX_PER_IMAGE = 25
+export const MAX_PER_CAPTURE = 25
 
 export interface ClassifyContext {
   apiKey: string
@@ -52,7 +53,8 @@ Rules:
 - Money leaving the user's account is an "expense"; money received is "income"; moving between the user's own accounts is a "transfer".
 - Pick category_id only from the provided list; choose the closest match by meaning, in any language.
 - Use account_id only when the text identifies the account (bank name, card last digits).
-- Do not guess amounts. If no amount is present, set is_transaction to false.
+- One input may contain several movements, possibly on different accounts ("25 on lunch with the visa, 10 on a taxi in cash and I got paid 500"): return each one. A single notification is usually one movement.
+- Do not guess amounts. A movement without an amount is not a transaction.
 - Resolve relative dates ("yesterday", "on Monday") and dates without a year against today's date.`
 
 export class AiNotConfiguredError extends Error {
@@ -94,49 +96,35 @@ function setup(ctx: ClassifyContext) {
   return { client, system, today }
 }
 
-export async function classifyText(text: string, ctx: ClassifyContext): Promise<CaptureSuggestion> {
-  const { client, system, today } = setup(ctx)
-  const response = await client.messages.parse({
-    model: ctx.model,
-    max_tokens: 1024,
-    output_config: { effort: 'low', format: zodOutputFormat(ClassificationSchema) },
-    system,
-    messages: [{ role: 'user', content: `${today}\nCaptured text:\n"""\n${text}\n"""` }],
-  })
+export type ExtractionInput = { text: string } | { image: CaptureImage }
 
-  if (response.stop_reason === 'refusal') throw new Error('The model declined to classify this text.')
-  const out = response.parsed_output
-  if (!out) throw new Error('The model returned an unreadable answer.')
-  return toSuggestion(out, ctx)
-}
-
-/** Extract every transaction visible in a screenshot. */
-export async function extractFromImage(
-  image: CaptureImage,
+/** Extract every transaction in captured text or a screenshot. */
+export async function extractTransactions(
+  input: ExtractionInput,
   ctx: ClassifyContext,
 ): Promise<Array<{ line: string; suggestion: CaptureSuggestion }>> {
   const { client, system, today } = setup(ctx)
+  const content: Anthropic.ContentBlockParam[] =
+    'image' in input
+      ? [
+          { type: 'image', source: { type: 'base64', media_type: input.image.mediaType, data: input.image.data } },
+          { type: 'text', text: `${today}\nThis is a screenshot the user captured. Extract every transaction in it.` },
+        ]
+      : [{ type: 'text', text: `${today}\nCaptured text:\n"""\n${input.text}\n"""` }]
+
   const response = await client.messages.parse({
     model: ctx.model,
     max_tokens: 8192,
     output_config: { effort: 'low', format: zodOutputFormat(ExtractionSchema) },
     system,
-    messages: [
-      {
-        role: 'user',
-        content: [
-          { type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data } },
-          { type: 'text', text: `${today}\nThis is a screenshot the user captured. Extract every transaction in it.` },
-        ],
-      },
-    ],
+    messages: [{ role: 'user', content }],
   })
 
-  if (response.stop_reason === 'refusal') throw new Error('The model declined to read this image.')
+  if (response.stop_reason === 'refusal') throw new Error('The model declined to read this capture.')
   const out = response.parsed_output
   if (!out) throw new Error('The model returned an unreadable answer.')
-  return out.transactions.slice(0, MAX_PER_IMAGE).map(({ line, ...t }) => ({
-    line: line.trim() || t.payee || 'Transaction from screenshot',
+  return out.transactions.slice(0, MAX_PER_CAPTURE).map(({ line, ...t }) => ({
+    line: line.trim() || t.payee || 'Transaction',
     suggestion: toSuggestion(t, ctx),
   }))
 }
@@ -146,6 +134,7 @@ export function toSuggestion(out: Classification, ctx: Pick<ClassifyContext, 'ca
   const amount = parseAmount(out.amount)
   const category = ctx.categories.find((c) => c.id === out.category_id)
   const account = ctx.accounts.find((a) => a.id === out.account_id)
+  const toAccount = out.type === 'transfer' ? ctx.accounts.find((a) => a.id === out.to_account_id && a.id !== account?.id) : undefined
   const parsedDate = parseModelDate(out.date)
   return {
     isTransaction: out.is_transaction && amount !== null && amount !== 0,
@@ -156,6 +145,7 @@ export function toSuggestion(out: Classification, ctx: Pick<ClassifyContext, 'ca
     // Drop a category whose kind contradicts the transaction type.
     ...(category && category.kind === out.type ? { categoryId: category.id } : {}),
     ...(account ? { accountId: account.id } : {}),
+    ...(toAccount ? { toAccountId: toAccount.id } : {}),
     ...(Number.isFinite(parsedDate) ? { date: parsedDate } : {}),
     confidence: Math.min(1, Math.max(0, out.confidence)),
   }

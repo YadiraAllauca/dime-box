@@ -100,24 +100,21 @@ export async function classifyCapture(id: string): Promise<void> {
   }
   try {
     // Lazy-load the Anthropic SDK so it isn't in the startup bundle.
-    const ai = await import('@/features/ai/classifier')
-    if (!item.image) {
-      const suggestion = await ai.classifyText(item.text, ctx)
-      await applySuggestion(id, item.receivedAt, item.text, suggestion, env)
-      return
-    }
-
-    const found = await ai.extractFromImage(item.image, ctx)
+    const { extractTransactions } = await import('@/features/ai/classifier')
+    const found = await extractTransactions(item.image ? { image: item.image } : { text: item.text }, ctx)
     if (found.length === 0) {
       await applySuggestion(id, item.receivedAt, item.text, { isTransaction: false, type: 'expense', amount: 0, confidence: 0.95 }, env)
       return
     }
     // One capture per transaction, in order, so the duplicate guard sees earlier ones.
+    // A single text transaction keeps the full original message; otherwise each gets its own line.
+    const keepText = !item.image && found.length === 1
     for (const [i, f] of found.entries()) {
+      const text = keepText ? item.text : f.line
       let targetId = id
-      if (i === 0) await db.captures.update(id, { text: f.line, image: undefined })
-      else targetId = await addCapture({ origin: 'screenshot', text: f.line, receivedAt: item.receivedAt })
-      await applySuggestion(targetId, item.receivedAt, f.line, f.suggestion, env)
+      if (i === 0) await db.captures.update(id, { text, image: undefined })
+      else targetId = await addCapture({ origin: item.origin, text, receivedAt: item.receivedAt, groupId: id })
+      await applySuggestion(targetId, item.receivedAt, text, f.suggestion, env)
     }
   } catch (err) {
     await db.captures.update(id, {

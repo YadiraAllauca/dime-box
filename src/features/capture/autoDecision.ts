@@ -4,14 +4,9 @@ import type { Account, CaptureSuggestion, Category, Transaction } from '@/domain
 export const AUTO_SAVE_MIN_CONFIDENCE = 0.8
 export const AUTO_DISMISS_MIN_CONFIDENCE = 0.9
 
-export interface AutoSaveInput {
-  type: 'income' | 'expense'
-  amount: number
-  accountId: string
-  categoryId: string
-  payee?: string
-  date: number
-}
+export type AutoSaveInput =
+  | { type: 'income' | 'expense'; amount: number; accountId: string; categoryId: string; payee?: string; date: number }
+  | { type: 'transfer'; amount: number; accountId: string; toAccountId: string; date: number }
 
 export type AutoDecision =
   | { action: 'save'; input: AutoSaveInput }
@@ -34,23 +29,31 @@ export function autoDecision(
     return s.confidence >= AUTO_DISMISS_MIN_CONFIDENCE ? { action: 'dismiss' } : { action: 'review', reason: 'Unsure if this is a transaction' }
   }
   if (s.confidence < AUTO_SAVE_MIN_CONFIDENCE) return { action: 'review', reason: 'Low confidence' }
-  if (s.type === 'transfer') return { action: 'review', reason: 'Transfers need both accounts' }
   if (!(s.amount > 0)) return { action: 'review', reason: 'No amount' }
+
+  const active = ctx.accounts.filter((a) => !a.archived)
+  const date = s.date ?? ctx.receivedAt
+  const duplicate = ctx.existing?.some(
+    (t) => t.type === s.type && t.amount === s.amount && Math.abs(differenceInCalendarDays(t.date, date)) <= 1,
+  )
+
+  if (s.type === 'transfer') {
+    const from = active.find((a) => a.id === s.accountId)
+    const to = active.find((a) => a.id === s.toAccountId)
+    if (!from || !to || from.id === to.id) return { action: 'review', reason: 'Transfers need both accounts' }
+    if (duplicate) return { action: 'review', reason: 'Possible duplicate' }
+    return { action: 'save', input: { type: 'transfer', amount: s.amount, accountId: from.id, toAccountId: to.id, date } }
+  }
 
   const category = s.categoryId ? ctx.categories.find((c) => c.id === s.categoryId && !c.archived) : undefined
   if (!category || category.kind !== s.type) return { action: 'review', reason: 'No category' }
 
-  const active = ctx.accounts.filter((a) => !a.archived)
   const account =
     active.find((a) => a.id === s.accountId) ??
     active.find((a) => a.id === ctx.defaultAccountId) ??
     active[0]
   if (!account) return { action: 'review', reason: 'No account' }
 
-  const date = s.date ?? ctx.receivedAt
-  const duplicate = ctx.existing?.some(
-    (t) => t.type === s.type && t.amount === s.amount && Math.abs(differenceInCalendarDays(t.date, date)) <= 1,
-  )
   if (duplicate) return { action: 'review', reason: 'Possible duplicate' }
 
   return {

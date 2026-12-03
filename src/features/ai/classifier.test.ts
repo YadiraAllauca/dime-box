@@ -7,6 +7,7 @@ const categories: Category[] = [
 ]
 const accounts: Account[] = [
   { id: 'visa', name: 'Visa', kind: 'card', currency: 'USD', initialBalance: 0, mask: '7024', archived: false, createdAt: 0 },
+  { id: 'savings', name: 'Savings', kind: 'savings', currency: 'USD', initialBalance: 0, archived: false, createdAt: 0 },
 ]
 
 const base: Classification = {
@@ -17,6 +18,7 @@ const base: Classification = {
   payee: 'Starbucks',
   category_id: 'food',
   account_id: 'visa',
+  to_account_id: '',
   date: '2026-06-10T12:30:00Z',
   confidence: 0.92,
 }
@@ -56,5 +58,14 @@ describe('parseModelDate', () => {
   it('keeps full date-times and rejects empty values', () => {
     expect(parseModelDate('2026-12-02T10:00:00Z')).toBe(Date.UTC(2026, 11, 2, 10))
     expect(parseModelDate('')).toBeNaN()
+  })
+})
+
+describe('toSuggestion transfers', () => {
+  it('keeps a distinct destination account only for transfers', () => {
+    const t = { ...base, type: 'transfer' as const, category_id: '', to_account_id: 'savings' }
+    expect(toSuggestion(t, { categories, accounts }).toAccountId).toBe('savings')
+    expect(toSuggestion({ ...t, to_account_id: 'visa' }, { categories, accounts }).toAccountId).toBeUndefined()
+    expect(toSuggestion({ ...base, to_account_id: 'savings' }, { categories, accounts }).toAccountId).toBeUndefined()
   })
 })

@@ -4,7 +4,7 @@ import { Loader2, Mic, Square } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { db } from '@/db/db'
-import { useCategoryMap } from '@/db/hooks'
+import { useAccountMap, useCategoryMap } from '@/db/hooks'
 import { setSetting, useSettings } from '@/db/settings'
 import { formatMoney } from '@/domain/money'
 import { ingest, undoAutoHandled } from '@/features/capture/pipeline'
@@ -133,7 +133,7 @@ export function VoicePage() {
           <p className="mt-5 text-sm text-muted">
             {phase === 'listening'
               ? language === 'es' ? 'Listening in Spanish…' : 'Listening in English…'
-              : language === 'es' ? 'Tap and say something like "gasté 25 en el almuerzo con la visa"' : 'Tap and say something like "spent 25 on lunch with the visa"'}
+              : language === 'es' ? 'Tap and say one or more, like "gasté 25 en almuerzo con la visa y 10 en taxi"' : 'Tap and say one or more, like "spent 25 on lunch with the visa and 10 on a taxi"'}
           </p>
           <p className="mt-6 min-h-16 text-2xl font-semibold" aria-live="polite">{heard}</p>
         </div>
@@ -162,36 +162,77 @@ export function VoicePage() {
 }
 
 function Outcome({ id, hasKey, currency }: { id: string; hasKey: boolean; currency: string }) {
-  const item = useLiveQuery(() => db.captures.get(id), [id])
-  const tx = useLiveQuery(() => (item?.transactionId ? db.transactions.get(item.transactionId) : undefined), [item?.transactionId])
+  const group = useLiveQuery(async () => {
+    const first = await db.captures.get(id)
+    if (!first) return []
+    const same = await db.captures.where('receivedAt').equals(first.receivedAt).toArray()
+    return [first, ...same.filter((c) => c.groupId === id)]
+  }, [id])
+  const txIds = (group ?? []).map((c) => c.transactionId).filter((t): t is string => Boolean(t))
+  const txs = useLiveQuery(() => db.transactions.bulkGet(txIds), [txIds.join()])
   const categories = useCategoryMap()
-  if (!item) return null
+  const accounts = useAccountMap()
+  if (!group?.length) return null
 
   const box = 'mt-6 rounded-card p-5'
-  if (item.status === 'pending' && hasKey) {
+  if (group[0]!.status === 'pending' && hasKey) {
     return <p className={`${box} flex items-center gap-2 bg-surface text-muted`}><Loader2 className="size-5 animate-spin" /> Recording…</p>
   }
-  if (item.status === 'accepted' && tx) {
-    const category = tx.categoryId ? categories.get(tx.categoryId) : undefined
-    return (
-      <div className={`${box} bg-gain-soft`}>
-        <p className="text-sm">Saved</p>
-        <p className="mt-1 text-3xl font-bold tabular-nums">{formatMoney(tx.type === 'expense' ? -tx.amount : tx.amount, currency, { sign: tx.type === 'income' })}</p>
-        <p className="mt-1 font-medium">{[tx.payee, category?.name].filter(Boolean).join(' · ')}</p>
-        <div className="mt-4 flex gap-2">
-          <Link to={`/transactions/${tx.id}`} className="rounded-full bg-surface px-4 py-2 text-sm font-semibold">Edit</Link>
-          <button type="button" onClick={() => void undoAutoHandled(item)} className="rounded-full bg-surface px-4 py-2 text-sm font-semibold">Undo</button>
-        </div>
-      </div>
-    )
-  }
-  if (item.status === 'dismissed') {
-    return <p className={`${box} bg-surface`}>That didn't sound like a transaction. Try again with an amount, like "spent 12 on coffee".</p>
-  }
+
+  const saved = group.filter((c) => c.status === 'accepted' && c.transactionId)
+  const review = group.filter((c) => c.status === 'suggested' || c.status === 'pending' || c.status === 'failed')
+  const nothing = group.every((c) => c.status === 'dismissed')
+
   return (
-    <div className={`${box} bg-accent-soft`}>
-      <p className="font-medium">{item.status === 'failed' ? 'Could not classify it.' : hasKey ? 'Needs a quick check.' : 'Saved to your inbox. Add your API key in Settings to record it automatically.'}</p>
-      <Link to="/capture" className="mt-3 inline-block rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white">Open inbox</Link>
+    <div className="mt-6 space-y-3">
+      {saved.length > 0 && (
+        <div className={`${box} bg-gain-soft`}>
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-semibold">Saved {saved.length > 1 ? saved.length : ''}</p>
+            {saved.length > 1 && (
+              <button type="button" onClick={() => void Promise.all(saved.map((c) => undoAutoHandled(c)))} className="rounded-full bg-surface px-3 py-1.5 text-sm font-semibold">
+                Undo all
+              </button>
+            )}
+          </div>
+          <ul className="mt-2 divide-y divide-ink/10">
+            {saved.map((c) => {
+              const tx = txs?.find((t) => t?.id === c.transactionId)
+              if (!tx) return null
+              const label =
+                tx.type === 'transfer'
+                  ? `${accounts.get(tx.accountId)?.name ?? 'Account'} → ${tx.toAccountId ? accounts.get(tx.toAccountId)?.name ?? 'Account' : ''}`
+                  : [tx.payee, tx.categoryId ? categories.get(tx.categoryId)?.name : undefined].filter(Boolean).join(' · ')
+              return (
+                <li key={c.id} className="flex items-center gap-3 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xl font-bold tabular-nums">
+                      {formatMoney(tx.type === 'expense' ? -tx.amount : tx.amount, currency, { sign: tx.type === 'income' })}
+                    </p>
+                    <p className="truncate text-sm">{label}</p>
+                    <p className="truncate text-xs text-muted">{tx.type === 'transfer' ? 'Transfer' : accounts.get(tx.accountId)?.name}</p>
+                  </div>
+                  <Link to={`/transactions/${tx.id}`} className="rounded-full bg-surface px-3 py-1.5 text-sm font-semibold">Edit</Link>
+                  <button type="button" onClick={() => void undoAutoHandled(c)} className="rounded-full bg-surface px-3 py-1.5 text-sm font-semibold">Undo</button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
+      {review.length > 0 && (
+        <div className={`${box} bg-accent-soft`}>
+          <p className="font-medium">
+            {group.some((c) => c.status === 'failed')
+              ? 'Could not classify it.'
+              : hasKey
+                ? `${review.length} ${review.length === 1 ? 'needs' : 'need'} a quick check.`
+                : 'Saved to your inbox. Add your API key in Settings to record it automatically.'}
+          </p>
+          <Link to="/capture" className="mt-3 inline-block rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white">Open inbox</Link>
+        </div>
+      )}
+      {nothing && <p className={`${box} bg-surface`}>That didn't sound like a transaction. Try again with an amount, like "spent 12 on coffee".</p>}
     </div>
   )
 }

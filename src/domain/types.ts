@@ -79,6 +79,8 @@ export interface CaptureSuggestion {
   payee?: string
   categoryId?: string
   accountId?: string
+  /** Transfers: destination account. */
+  toAccountId?: string
   date?: number
   confidence: number
 }
@@ -98,6 +100,8 @@ export interface CaptureItem {
   error?: string
   /** Why it waits for review when auto-save is on. */
   reviewReason?: string
+  /** Id of the capture this one was split from (several transactions in one input). */
+  groupId?: string
   /** Saved or dismissed by auto-save rather than by the user. */
   autoHandled?: boolean
   transactionId?: string
