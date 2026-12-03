@@ -5,11 +5,11 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { db } from '@/db/db'
 import { useCategoryMap } from '@/db/hooks'
-import { useSettings } from '@/db/settings'
+import { setSetting, useSettings } from '@/db/settings'
 import { formatMoney } from '@/domain/money'
 import { ingest, undoAutoHandled } from '@/features/capture/pipeline'
 import { Button, inputClass, Screen } from '@/ui/primitives'
-import { speechRecognition, speechSupported, type Recognition } from './speech'
+import { phoneLanguage, speechLang, speechRecognition, speechSupported, type Recognition } from './speech'
 
 type Phase = 'idle' | 'listening' | 'error'
 
@@ -41,9 +41,11 @@ export function VoicePage() {
     }
   }
 
-  function listen() {
+  const language = settings.voiceLanguage || phoneLanguage()
+
+  function listen(lang: 'es' | 'en' = language) {
     rec.current?.abort()
-    const r = speechRecognition()
+    const r = speechRecognition(speechLang(lang))
     if (!r) return
     rec.current = r
     finalText.current = ''
@@ -73,7 +75,7 @@ export function VoicePage() {
   }
 
   // Start listening right away when opened from the shortcut or the Home button.
-  const listenOnOpen = useEffectEvent(listen)
+  const listenOnOpen = useEffectEvent(() => listen())
   useEffect(() => {
     if (!speechSupported()) return
     const t = window.setTimeout(listenOnOpen, 150)
@@ -84,7 +86,32 @@ export function VoicePage() {
   }, [])
 
   return (
-    <Screen back title="Voice entry">
+    <Screen
+      back
+      title="Voice entry"
+      action={
+        supported && (
+          <fieldset className="m-0 flex rounded-full border-0 bg-surface p-1">
+            <legend className="sr-only">Voice language</legend>
+            {(['es', 'en'] as const).map((l) => (
+              <button
+                key={l}
+                type="button"
+                aria-pressed={language === l}
+                aria-label={l === 'es' ? 'Spanish' : 'English'}
+                onClick={() => {
+                  void setSetting('voiceLanguage', l)
+                  if (phase === 'listening') listen(l)
+                }}
+                className={clsx('rounded-full px-3 py-1.5 text-sm font-bold uppercase', language === l ? 'bg-ink text-white' : 'text-muted')}
+              >
+                {l}
+              </button>
+            ))}
+          </fieldset>
+        )
+      }
+    >
       {supported ? (
         <div className="flex flex-col items-center pt-6 text-center">
           <button
@@ -99,7 +126,9 @@ export function VoicePage() {
             {phase === 'listening' ? <Square className="size-10" /> : <Mic className="size-12" />}
           </button>
           <p className="mt-5 text-sm text-muted">
-            {phase === 'listening' ? 'Listening…' : 'Tap and say something like "spent 25 on lunch with the visa"'}
+            {phase === 'listening'
+              ? language === 'es' ? 'Listening in Spanish…' : 'Listening in English…'
+              : language === 'es' ? 'Tap and say something like "gasté 25 en el almuerzo con la visa"' : 'Tap and say something like "spent 25 on lunch with the visa"'}
           </p>
           <p className="mt-6 min-h-16 text-2xl font-semibold" aria-live="polite">{heard}</p>
         </div>

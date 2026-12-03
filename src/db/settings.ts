@@ -12,6 +12,8 @@ export interface Settings {
   autoSaveCaptures: boolean
   /** Account used when a capture doesn't name one. Empty = first active account. */
   captureAccountId: string
+  /** Voice entry language; empty = the phone's language. */
+  voiceLanguage: '' | 'es' | 'en'
   baseCurrency: string
   displayName: string
   /** Also deliver budget alerts as phone notifications. Device-only. */
@@ -27,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   aiAutoClassify: true,
   autoSaveCaptures: true,
   captureAccountId: '',
+  voiceLanguage: '',
   baseCurrency: 'USD',
   displayName: '',
   budgetNotifications: false,

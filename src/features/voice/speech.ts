@@ -15,12 +15,22 @@ export interface Recognition {
 
 type Ctor = new () => Recognition
 
-export function speechRecognition(): Recognition | undefined {
+/** BCP 47 tag for the chosen language, keeping the phone's region when it matches (es-PE, en-GB…). */
+export function speechLang(choice: '' | 'es' | 'en', phone = navigator.language || 'en-US'): string {
+  if (!choice) return phone
+  if (phone.toLowerCase().startsWith(choice)) return phone
+  return choice === 'es' ? 'es-419' : 'en-US'
+}
+
+/** Which toggle option the phone language corresponds to. */
+export const phoneLanguage = (phone = navigator.language || 'en'): 'es' | 'en' => (phone.toLowerCase().startsWith('es') ? 'es' : 'en')
+
+export function speechRecognition(lang: string): Recognition | undefined {
   const w = window as unknown as { SpeechRecognition?: Ctor; webkitSpeechRecognition?: Ctor }
   const C = w.SpeechRecognition ?? w.webkitSpeechRecognition
   if (!C) return undefined
   const r = new C()
-  r.lang = navigator.language || 'en-US'
+  r.lang = lang
   r.interimResults = true
   r.continuous = false
   r.maxAlternatives = 1
