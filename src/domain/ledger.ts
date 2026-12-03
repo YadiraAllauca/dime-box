@@ -6,7 +6,7 @@ import {
   startOfMonth,
   startOfYear,
 } from 'date-fns'
-import type { Account, Budget, Minor, Transaction } from './types'
+import type { Account, Budget, Minor, Transaction, TransactionType } from './types'
 
 export interface Period {
   start: number
@@ -48,6 +48,24 @@ export function balances(accounts: readonly Account[], txs: readonly Transaction
     }
   }
   return map
+}
+
+/**
+ * Transactions of one type (or all) whose payee, note or category name contains the query.
+ * `categoryName` resolves a category id to its name.
+ */
+export function filterTransactions<T extends Pick<Transaction, 'type' | 'payee' | 'note' | 'categoryId'>>(
+  txs: readonly T[],
+  filter: { type?: TransactionType | 'all'; query?: string },
+  categoryName: (id: string) => string | undefined = () => undefined,
+): T[] {
+  const q = (filter.query ?? '').trim().toLowerCase()
+  const type = filter.type ?? 'all'
+  return txs.filter((t) => {
+    if (type !== 'all' && t.type !== type) return false
+    if (!q) return true
+    return [t.payee, t.note, t.categoryId && categoryName(t.categoryId)].join(' ').toLowerCase().includes(q)
+  })
 }
 
 export interface BalanceSplit {

@@ -1,27 +1,29 @@
 import { format } from 'date-fns'
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Inbox } from 'lucide-react'
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Inbox, Search } from 'lucide-react'
 import { QuickAddSheet, type QuickAddType } from './QuickAddSheet'
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useBalances, useCaptures, useCategoryMap, useTransactions } from '@/db/hooks'
 import { useSettings } from '@/db/settings'
-import { monthPeriod, totals } from '@/domain/ledger'
+import { filterTransactions, monthPeriod, totals } from '@/domain/ledger'
 import { formatMoney } from '@/domain/money'
 import { STATUS_LABEL } from '@/features/budgets/statusLabels'
 import { useBudgetProgress } from '@/features/budgets/useBudgetProgress'
-import { TransactionRow } from '@/features/transactions/TransactionRow'
-import { BigAmount, Empty } from '@/ui/primitives'
+import { TransactionList, TypeChips, type TypeFilter } from '@/features/transactions/TransactionList'
+import { BigAmount, Empty, inputClass } from '@/ui/primitives'
 
 export function HomePage() {
   const settings = useSettings()
-  const { accounts, total, available, savings, hasSavings } = useBalances()
+  const { total, available, savings, hasSavings } = useBalances()
   const [month] = useState(() => monthPeriod(Date.now()))
   const monthTxs = useTransactions(month)
-  const recent = useTransactions().slice(0, 8)
+  const all = useTransactions()
+  const [filter, setFilter] = useState<TypeFilter>('all')
+  const [query, setQuery] = useState('')
   const categories = useCategoryMap()
   const pending = useCaptures(['pending', 'suggested', 'failed'])
   const atRisk = useBudgetProgress().filter((p) => p.status !== 'ok')
-  const accountMap = new Map(accounts.map((a) => [a.id, a]))
+  const shown = useMemo(() => filterTransactions(all, { type: filter, query }, (id) => categories.get(id)?.name), [all, filter, query, categories])
   const m = totals(monthTxs)
   const [adding, setAdding] = useState<QuickAddType>()
   const currency = settings.baseCurrency
@@ -114,28 +116,30 @@ export function HomePage() {
         </section>
       )}
 
-      <div className="mt-9 flex items-baseline justify-between">
-        <h2 className="text-[28px] font-semibold tracking-tight">Transactions</h2>
-        <Link to="/transactions" className="text-sm font-medium text-muted">
-          See all
-        </Link>
-      </div>
-      <div className="mt-2">
-        {recent.length === 0 ? (
+      <h2 className="mt-9 text-[28px] font-semibold tracking-tight">Transactions</h2>
+      {all.length === 0 ? (
+        <div className="mt-2">
           <Empty title="No transactions yet">Add your first expense or income with the buttons above.</Empty>
-        ) : (
-          recent.map((tx) => (
-            <TransactionRow
-              key={tx.id}
-              tx={tx}
-              category={tx.categoryId ? categories.get(tx.categoryId) : undefined}
-              account={accountMap.get(tx.accountId)}
-              toAccount={tx.toAccountId ? accountMap.get(tx.toAccountId) : undefined}
-              currency={currency}
+        </div>
+      ) : (
+        <>
+          <div className="relative mt-3">
+            <Search className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search payee, note or category"
+              aria-label="Search transactions"
+              className={`${inputClass} pl-12`}
             />
-          ))
-        )}
-      </div>
+          </div>
+          <div className="mt-3">
+            <TypeChips value={filter} onChange={setFilter} />
+          </div>
+          <TransactionList txs={shown} empty="Try another search or filter." />
+        </>
+      )}
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { accountBalance, balances, budgetProgress, monthlySeries, monthPeriod, pendingBudgetAlerts, spentByCategory, splitBalances, totals } from './ledger'
+import { accountBalance, balances, filterTransactions, budgetProgress, monthlySeries, monthPeriod, pendingBudgetAlerts, spentByCategory, splitBalances, totals } from './ledger'
 import type { Account, Budget, Transaction } from './types'
 
 const acc = (id: string, initial = 0): Account => ({
@@ -28,6 +28,31 @@ const txs = [
   tx({ type: 'transfer', amount: 10_000, accountId: 'a', toAccountId: 'b' }),
   tx({ type: 'expense', amount: 9_999, accountId: 'a', categoryId: 'food', date: new Date(2026, 4, 1).getTime() }),
 ]
+
+describe('filterTransactions', () => {
+  const list = [
+    tx({ type: 'expense', amount: 500, accountId: 'a', categoryId: 'food', payee: 'Blue Cafe' }),
+    tx({ type: 'income', amount: 900, accountId: 'a', categoryId: 'salary', note: 'June pay' }),
+    tx({ type: 'transfer', amount: 100, accountId: 'a', toAccountId: 'b' }),
+  ]
+  const name = (id: string) => ({ food: 'Food', salary: 'Salary' })[id]
+
+  it('returns everything with no filter', () => {
+    expect(filterTransactions(list, {})).toHaveLength(3)
+    expect(filterTransactions(list, { type: 'all', query: '  ' })).toHaveLength(3)
+  })
+
+  it('filters by type', () => {
+    expect(filterTransactions(list, { type: 'transfer' })).toEqual([list[2]])
+  })
+
+  it('searches payee, note and category name, ignoring case', () => {
+    expect(filterTransactions(list, { query: 'cafe' }, name)).toEqual([list[0]])
+    expect(filterTransactions(list, { query: 'JUNE' }, name)).toEqual([list[1]])
+    expect(filterTransactions(list, { query: 'sala' }, name)).toEqual([list[1]])
+    expect(filterTransactions(list, { query: 'sala', type: 'expense' }, name)).toEqual([])
+  })
+})
 
 describe('splitBalances', () => {
   const kinded = (id: string, kind: Account['kind'], initial: number): Account => ({ ...acc(id, initial), kind })

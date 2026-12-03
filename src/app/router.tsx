@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router'
+import { createBrowserRouter, Navigate } from 'react-router'
 import { AccountForm } from '@/features/accounts/AccountForm'
 import { AccountsPage } from '@/features/accounts/AccountsPage'
 import { BudgetsPage } from '@/features/budgets/BudgetsPage'
@@ -14,7 +14,6 @@ import { SettingsPage } from '@/features/settings/SettingsPage'
 import { AccountDetailPage } from '@/features/accounts/AccountDetailPage'
 import { BudgetDetailPage } from '@/features/budgets/BudgetDetailPage'
 import { TransactionEditor } from '@/features/transactions/TransactionEditor'
-import { TransactionsPage } from '@/features/transactions/TransactionsPage'
 import { Layout } from './Layout'
 
 export const router = createBrowserRouter([
@@ -22,7 +21,7 @@ export const router = createBrowserRouter([
     element: <Layout />,
     children: [
       { index: true, element: <HomePage /> },
-      { path: 'transactions', element: <TransactionsPage /> },
+      { path: 'transactions', element: <Navigate to="/" replace /> },
       { path: 'transactions/:id', element: <TransactionEditor /> },
       { path: 'new', element: <TransactionEditor /> },
       { path: 'reports', element: <ReportsPage /> },

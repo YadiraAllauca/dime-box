@@ -1,5 +1,5 @@
 import { clsx } from 'clsx'
-import { ChartColumn, House, PiggyBank, ReceiptText, WalletCards } from 'lucide-react'
+import { ChartColumn, House, PiggyBank, WalletCards } from 'lucide-react'
 import { NavLink, Outlet, useLocation } from 'react-router'
 import { useBudgetAlerts } from '@/features/budgets/alerts'
 import { BudgetAlertBanner } from '@/features/budgets/BudgetAlertBanner'
@@ -8,7 +8,6 @@ import { UpdatePrompt } from './UpdatePrompt'
 
 const TABS = [
   { to: '/', label: 'Home', icon: House, end: true },
-  { to: '/transactions', label: 'Transactions', icon: ReceiptText },
   { to: '/budgets', label: 'Budgets', icon: PiggyBank },
   { to: '/reports', label: 'Reports', icon: ChartColumn },
   { to: '/accounts', label: 'Wallet', icon: WalletCards },
@@ -34,7 +33,7 @@ export function Layout() {
           aria-label="Main"
           className="pb-safe fixed inset-x-0 bottom-0 z-20 mx-auto max-w-[480px] rounded-t-card bg-surface px-4 pt-3 shadow-[0_-1px_0_var(--color-line)]"
         >
-          <ul className="flex justify-between">
+          <ul className="flex justify-around">
             {TABS.map(({ to, label, icon: Icon, end }) => {
               const badge = to === '/budgets' && overCount > 0 ? overCount : 0
               return (
