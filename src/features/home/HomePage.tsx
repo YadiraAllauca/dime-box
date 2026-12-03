@@ -14,7 +14,7 @@ import { BigAmount, Empty } from '@/ui/primitives'
 
 export function HomePage() {
   const settings = useSettings()
-  const { accounts, total } = useBalances()
+  const { accounts, total, available, savings, hasSavings } = useBalances()
   const [month] = useState(() => monthPeriod(Date.now()))
   const monthTxs = useTransactions(month)
   const recent = useTransactions().slice(0, 8)
@@ -53,6 +53,16 @@ export function HomePage() {
 
       <p className="mt-8 text-[15px] text-muted">Total balance</p>
       <BigAmount minor={total} currency={currency} className="block text-[44px] leading-tight" muted="text-muted" />
+      {hasSavings && (
+        <Link to="/accounts" className="mt-2 flex gap-2 text-sm">
+          <span className="rounded-full bg-gain-soft px-3 py-1.5">
+            Available <b className="tabular-nums">{formatMoney(available, currency)}</b>
+          </span>
+          <span className="rounded-full bg-surface px-3 py-1.5">
+            Savings <b className="tabular-nums">{formatMoney(savings, currency)}</b>
+          </span>
+        </Link>
+      )}
 
       <div className="mt-6 grid grid-cols-2 gap-2.5">
         <button type="button" onClick={() => setAdding('expense')} aria-haspopup="dialog" className="flex h-[72px] items-center gap-3 rounded-full bg-accent p-2 pr-4 text-left font-semibold">

@@ -1,4 +1,4 @@
-import { accountBalance, balances, budgetProgress, monthlySeries, monthPeriod, pendingBudgetAlerts, spentByCategory, totals } from './ledger'
+import { accountBalance, balances, budgetProgress, monthlySeries, monthPeriod, pendingBudgetAlerts, spentByCategory, splitBalances, totals } from './ledger'
 import type { Account, Budget, Transaction } from './types'
 
 const acc = (id: string, initial = 0): Account => ({
@@ -28,6 +28,26 @@ const txs = [
   tx({ type: 'transfer', amount: 10_000, accountId: 'a', toAccountId: 'b' }),
   tx({ type: 'expense', amount: 9_999, accountId: 'a', categoryId: 'food', date: new Date(2026, 4, 1).getTime() }),
 ]
+
+describe('splitBalances', () => {
+  const kinded = (id: string, kind: Account['kind'], initial: number): Account => ({ ...acc(id, initial), kind })
+
+  it('puts savings accounts apart from spendable money', () => {
+    const accounts = [kinded('cash', 'cash', 20_000), kinded('bank', 'bank', 100_000), kinded('trip', 'savings', 50_000)]
+    expect(splitBalances(accounts, balances(accounts, []))).toEqual({ available: 120_000, savings: 50_000, total: 170_000, hasSavings: true })
+  })
+
+  it('lets card debt lower available money', () => {
+    const accounts = [kinded('bank', 'bank', 100_000), kinded('visa', 'card', -30_000)]
+    expect(splitBalances(accounts, balances(accounts, []))).toMatchObject({ available: 70_000, savings: 0, hasSavings: false })
+  })
+
+  it('moves money between groups on a transfer to savings, keeping the total', () => {
+    const accounts = [kinded('bank', 'bank', 100_000), kinded('trip', 'savings', 50_000)]
+    const moved = [tx({ type: 'transfer', amount: 10_000, accountId: 'bank', toAccountId: 'trip' })]
+    expect(splitBalances(accounts, balances(accounts, moved))).toEqual({ available: 90_000, savings: 60_000, total: 150_000, hasSavings: true })
+  })
+})
 
 describe('balances', () => {
   it('applies income, expense and both sides of a transfer', () => {

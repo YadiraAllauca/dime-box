@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useMemo } from 'react'
-import { balances, type Period } from '@/domain/ledger'
+import { balances, splitBalances, type BalanceSplit, type Period } from '@/domain/ledger'
 import type { Account, Budget, CaptureItem, Category, Transaction } from '@/domain/types'
 import { db } from './db'
 
@@ -58,13 +58,11 @@ export function useCaptures(status?: CaptureItem['status'][]): CaptureItem[] {
   )
 }
 
-export function useBalances(): { accounts: Account[]; byAccount: Map<string, number>; total: number } {
+export function useBalances(): { accounts: Account[]; byAccount: Map<string, number> } & BalanceSplit {
   const accounts = useAccounts()
   const txs = useTransactions()
   return useMemo(() => {
     const byAccount = balances(accounts, txs)
-    let total = 0
-    for (const v of byAccount.values()) total += v
-    return { accounts, byAccount, total }
+    return { accounts, byAccount, ...splitBalances(accounts, byAccount) }
   }, [accounts, txs])
 }
