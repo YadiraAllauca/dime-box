@@ -13,8 +13,11 @@ import { phoneLanguage, speechLang, speechRecognition, speechSupported, type Rec
 
 type Phase = 'idle' | 'listening' | 'error'
 
+const INSECURE = 'The microphone only works on a secure (https) address. Open Dime Box from its https link, for example on Vercel.'
+
 const ERRORS: Record<string, string> = {
-  'not-allowed': 'Microphone access is blocked. Allow it for Dime Box in your phone settings.',
+  'not-allowed': 'Microphone access is blocked. Tap the lock next to the address (or Chrome → Site settings) and allow the microphone.',
+  'service-not-allowed': "Your phone's speech service is off or blocked. Check that Google's speech app is installed and allowed.",
   'no-speech': "I didn't hear anything. Tap the mic and try again.",
   network: 'Speech recognition needs an internet connection.',
 }
@@ -64,7 +67,9 @@ export function VoicePage() {
     }
     r.onerror = (e) => {
       if (e.error === 'aborted') return
-      setError(ERRORS[e.error] ?? `Speech recognition failed (${e.error}).`)
+      // Browsers never offer the mic on plain http (except localhost), so explain that case.
+      const insecure = !window.isSecureContext && (e.error === 'not-allowed' || e.error === 'service-not-allowed')
+      setError(insecure ? INSECURE : (ERRORS[e.error] ?? `Speech recognition failed (${e.error}).`))
       setPhase('error')
     }
     r.onend = () => {
