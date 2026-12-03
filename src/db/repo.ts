@@ -38,6 +38,42 @@ export async function saveAccount(input: Omit<Account, 'id' | 'createdAt'> & { i
   return id
 }
 
+export type DeleteAccountMode = { kind: 'move'; toAccountId: string } | { kind: 'delete' }
+
+/**
+ * Delete an account for good. Its transactions move to another account or are
+ * deleted with it. Transfers that would become self-transfers after a move are removed.
+ */
+export async function deleteAccount(id: string, mode: DeleteAccountMode): Promise<void> {
+  await db.transaction('rw', [db.accounts, db.transactions, db.settings], async () => {
+    if ((await db.accounts.count()) <= 1) throw new Error('Keep at least one account. Add another one first.')
+    if (mode.kind === 'move' && (mode.toAccountId === id || !(await db.accounts.get(mode.toAccountId)))) {
+      throw new Error('Pick another account to move the transactions to.')
+    }
+    const related = await db.transactions.where('accountId').equals(id).or('toAccountId').equals(id).toArray()
+
+    if (mode.kind === 'delete') {
+      await db.transactions.bulkDelete(related.map((t) => t.id))
+    } else {
+      const to = mode.toAccountId
+      const now = Date.now()
+      const moved = related.map((t) => ({
+        ...t,
+        accountId: t.accountId === id ? to : t.accountId,
+        ...(t.toAccountId ? { toAccountId: t.toAccountId === id ? to : t.toAccountId } : {}),
+        updatedAt: now,
+      }))
+      const selfTransfers = moved.filter((t) => t.type === 'transfer' && t.accountId === t.toAccountId)
+      await db.transactions.bulkDelete(selfTransfers.map((t) => t.id))
+      await db.transactions.bulkPut(moved.filter((t) => !selfTransfers.includes(t)))
+    }
+
+    await db.accounts.delete(id)
+    const capture = await db.settings.get('captureAccountId')
+    if (capture?.value === id) await db.settings.put({ key: 'captureAccountId', value: '' })
+  })
+}
+
 export async function saveCategory(input: Omit<Category, 'id' | 'createdAt'> & { id?: string }): Promise<string> {
   if (!input.name.trim()) throw new Error('Name is required')
   const id = input.id ?? crypto.randomUUID()
