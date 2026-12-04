@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useMemo } from 'react'
 import { balances, splitBalances, type BalanceSplit, type Period } from '@/domain/ledger'
-import type { Account, Budget, CaptureItem, Category, Transaction } from '@/domain/types'
+import type { Account, Budget, CaptureItem, Category, Recurring, Transaction } from '@/domain/types'
 import { db } from './db'
 
 const EMPTY: never[] = []
@@ -13,6 +13,10 @@ export function useAccounts(includeArchived = false): Account[] {
       [includeArchived],
     ) ?? EMPTY
   )
+}
+
+export function useRecurring(): Recurring[] {
+  return useLiveQuery(() => db.recurring.toArray().then((r) => r.sort((a, b) => b.createdAt - a.createdAt)), []) ?? EMPTY
 }
 
 export function useCategories(): Category[] {

@@ -3,7 +3,7 @@ import { formatDistanceToNow } from 'date-fns'
 import { ImagePlus, Loader2, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { useAccounts, useCaptures, useCategories, useCategoryMap } from '@/db/hooks'
+import { useAccounts, useCaptures, useCategoryMap } from '@/db/hooks'
 import { useSettings } from '@/db/settings'
 import { formatMoney, parseAmount } from '@/domain/money'
 import type { CaptureItem } from '@/domain/types'
@@ -11,6 +11,7 @@ import { Button, Empty, Field, inputClass, Screen } from '@/ui/primitives'
 import { Analyzing } from './CaptureOutcome'
 import { imageFromClipboard, prepareImage } from './image'
 import { useClassifying } from './useClassifying'
+import { CategoryPicker } from '@/features/transactions/CategoryPicker'
 import { acceptCapture, classifyCapture, dismissCapture, ingest, ingestImage, undoAutoHandled } from './pipeline'
 
 export function CapturePage() {
@@ -154,7 +155,6 @@ function AutoList({ title, items, action, currency }: { title: string; items: Ca
 }
 
 function CaptureCard({ item, hasKey, currency }: { item: CaptureItem; hasKey: boolean; currency: string }) {
-  const categories = useCategories()
   const accounts = useAccounts()
   const s = item.suggestion
   const [type, setType] = useState<'income' | 'expense'>(s?.type === 'income' ? 'income' : 'expense')
@@ -219,17 +219,14 @@ function CaptureCard({ item, hasKey, currency }: { item: CaptureItem; hasKey: bo
       )}
 
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <select aria-label="Type" className={inputClass} value={type} onChange={(e) => setType(e.target.value as 'income' | 'expense')}>
+        <select aria-label="Type" className={inputClass} value={type} onChange={(e) => { setType(e.target.value as 'income' | 'expense'); setCategoryId('') }}>
           <option value="expense">Expense</option>
           <option value="income">Income</option>
         </select>
         <input aria-label="Amount" className={inputClass} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount" />
-        <select aria-label="Category" className={clsx(inputClass, 'col-span-2')} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-          <option value="">Choose a category</option>
-          {categories.filter((c) => c.kind === type && !c.archived).map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
+        <div className="col-span-2">
+          <CategoryPicker kind={type} value={categoryId || undefined} onChange={(id) => setCategoryId(id ?? '')} onCard />
+        </div>
         <select aria-label="Account" className={clsx(inputClass, 'col-span-2')} value={account} onChange={(e) => setAccountId(e.target.value)}>
           {accounts.map((a) => (
             <option key={a.id} value={a.id}>{a.name}</option>

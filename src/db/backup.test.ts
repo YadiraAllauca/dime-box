@@ -52,6 +52,19 @@ describe('backup round-trip', () => {
     expect((await target.settings.get('anthropicApiKey'))?.value).toBe('sk-device')
   })
 
+  it('carries recurring schedules, and accepts backups made before they existed', async () => {
+    const account = (await source.accounts.toArray())[0]!
+    await source.recurring.add({ id: 'r1', type: 'expense', amount: 80_000, accountId: account.id, categoryId: 'c', frequency: 'monthly', startDate: 1, endDate: 2, generated: 3, createdAt: 0 })
+    await target.recurring.add({ id: 'stale', type: 'expense', amount: 1, accountId: 'x', categoryId: 'c', frequency: 'daily', startDate: 1, generated: 0, createdAt: 0 })
+
+    const backup = await createBackup(source)
+    await restoreBackup(parseBackup(JSON.stringify(backup)), target)
+    expect(await target.recurring.toArray()).toEqual([expect.objectContaining({ id: 'r1', frequency: 'monthly', endDate: 2, generated: 3 })])
+
+    const { recurring: _dropped, ...oldData } = backup.data
+    expect(parseBackup(JSON.stringify({ ...backup, data: oldData })).data.recurring).toEqual([])
+  })
+
   it('rejects files that are not backups', () => {
     expect(() => parseBackup('{"hello":1}')).toThrow(/not a valid Dime Box backup/)
     expect(() => parseBackup('nope')).toThrow(/not valid JSON/)

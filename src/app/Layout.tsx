@@ -1,6 +1,8 @@
 import { clsx } from 'clsx'
 import { ChartColumn, House, PiggyBank, WalletCards } from 'lucide-react'
+import { useEffect } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router'
+import { runRecurring } from '@/db/repo'
 import { useBudgetAlerts } from '@/features/budgets/alerts'
 import { BudgetAlertBanner } from '@/features/budgets/BudgetAlertBanner'
 import { useBudgetProgress } from '@/features/budgets/useBudgetProgress'
@@ -20,6 +22,16 @@ export function Layout() {
   const { pathname } = useLocation()
   const focused = FOCUSED.some((r) => r.test(pathname))
   const { alerts, dismiss } = useBudgetAlerts()
+  // No backend: recurring transactions are created when the app is opened or comes back to the front.
+  useEffect(() => {
+    const run = () => {
+      if (document.visibilityState === 'visible') void runRecurring().catch(() => {})
+    }
+    run()
+    document.addEventListener('visibilitychange', run)
+    return () => document.removeEventListener('visibilitychange', run)
+  }, [])
+
   const overCount = useBudgetProgress().filter((p) => p.status === 'over').length
 
   return (

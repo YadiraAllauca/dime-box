@@ -12,10 +12,24 @@ import { inputClass } from '@/ui/primitives'
 const tile = 'flex flex-col items-center gap-1.5 rounded-tile p-2 text-center text-[11px] leading-tight font-medium'
 
 /**
- * Category grid for the transaction form: two rows of the most used categories, expandable.
+ * Category grid used wherever a category is chosen: two rows of the most used categories, expandable.
  * The x in a tile's corner removes (archives) the category; "New" adds one.
  */
-export function CategoryPicker({ kind, value, onChange }: { kind: CategoryKind; value: string | undefined; onChange: (id: string | undefined) => void }) {
+export function CategoryPicker({
+  kind,
+  value,
+  onChange,
+  excludeIds,
+  onCard = false,
+}: {
+  kind: CategoryKind
+  value: string | undefined
+  onChange: (id: string | undefined) => void
+  /** Categories that can't be chosen here (e.g. ones that already have a budget). */
+  excludeIds?: ReadonlySet<string>
+  /** Set when the picker sits on a white card, so the tiles stay visible. */
+  onCard?: boolean
+}) {
   const categories = useCategories()
   const txs = useTransactions()
   const [expanded, setExpanded] = useState(false)
@@ -24,13 +38,15 @@ export function CategoryPicker({ kind, value, onChange }: { kind: CategoryKind; 
   const [error, setError] = useState<string>()
   const [removed, setRemoved] = useState<Category>()
 
-  const all = categories.filter((c) => !c.archived && c.kind === kind)
+  const offered = excludeIds ? categories.filter((c) => !excludeIds.has(c.id)) : categories
+  const all = offered.filter((c) => !c.archived && c.kind === kind)
+  const tileBg = onCard ? 'bg-chip' : 'bg-surface'
   const usage = useMemo(() => {
     const map = new Map<string, number>()
     for (const t of txs) if (t.categoryId) map.set(t.categoryId, (map.get(t.categoryId) ?? 0) + 1)
     return map
   }, [txs])
-  const quick = quickCategories(categories, kind, { usage, selectedId: value })
+  const quick = quickCategories(offered, kind, { usage, selectedId: value })
 
   function pick(c: Category) {
     onChange(c.id)
@@ -102,7 +118,7 @@ export function CategoryPicker({ kind, value, onChange }: { kind: CategoryKind; 
               type="button"
               onClick={() => pick(c)}
               aria-pressed={value === c.id}
-              className={clsx(tile, 'size-full', value === c.id ? 'bg-ink text-white' : 'bg-surface')}
+              className={clsx(tile, 'size-full', value === c.id ? 'bg-ink text-white' : tileBg)}
             >
               <span className="grid size-9 place-items-center rounded-full text-ink" style={{ backgroundColor: categoryFill(c) }}>
                 <CategoryIcon name={c.icon} className="size-[18px]" />
@@ -112,7 +128,7 @@ export function CategoryPicker({ kind, value, onChange }: { kind: CategoryKind; 
             {all.length > 1 && (
               // Corner badge; the padding widens the touch area.
               <button type="button" onClick={() => void remove(c)} aria-label={`Remove ${c.name}`} className="absolute -top-1.5 -right-1.5 p-1.5">
-                <span className="grid size-5 place-items-center rounded-full bg-chip text-muted ring-2 ring-paper">
+                <span className={clsx('grid size-5 place-items-center rounded-full text-muted ring-2', onCard ? 'bg-surface ring-chip' : 'bg-chip ring-paper')}>
                   <X className="size-3" strokeWidth={3} />
                 </span>
               </button>

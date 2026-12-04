@@ -1,5 +1,5 @@
 import { Dexie, type EntityTable } from 'dexie'
-import type { Account, Budget, CaptureItem, Category, SettingRow, Transaction } from '@/domain/types'
+import type { Account, Budget, CaptureItem, Category, Recurring, SettingRow, Transaction } from '@/domain/types'
 import { defaultCategories } from './seed'
 
 export class DimeBoxDB extends Dexie {
@@ -9,6 +9,7 @@ export class DimeBoxDB extends Dexie {
   budgets!: EntityTable<Budget, 'id'>
   captures!: EntityTable<CaptureItem, 'id'>
   settings!: EntityTable<SettingRow, 'key'>
+  recurring!: EntityTable<Recurring, 'id'>
 
   constructor(name = 'dime-box') {
     super(name)
@@ -22,6 +23,10 @@ export class DimeBoxDB extends Dexie {
       captures: 'id, status, receivedAt',
       settings: 'key',
     })
+    // v2: recurring schedules. A new table only; existing rows need no change.
+    this.version(2)
+      .stores({ recurring: 'id' })
+      .upgrade(() => {})
 
     this.on('populate', (tx) => {
       const now = Date.now()

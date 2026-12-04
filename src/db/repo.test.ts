@@ -1,6 +1,6 @@
 import type { Transaction } from '@/domain/types'
 import { db } from './db'
-import { deleteAccount, saveAccount } from './repo'
+import { deleteAccount, deleteRecurring, runRecurring, saveAccount, saveRecurring } from './repo'
 import { getSettings, setSetting } from './settings'
 
 const tx = (p: Partial<Transaction> & Pick<Transaction, 'id' | 'type' | 'accountId'>): Transaction => ({
@@ -57,5 +57,63 @@ describe('deleteAccount', () => {
     await deleteAccount(visa, { kind: 'delete' })
     await expect(deleteAccount(cash, { kind: 'delete' })).rejects.toThrow('Keep at least one account')
     expect(await db.accounts.count()).toBe(1)
+  })
+})
+
+describe('recurring schedules', () => {
+  const at = (m: number, day: number) => new Date(2026, m - 1, day, 12).getTime()
+  const rent = (accountId: string) => ({ type: 'expense' as const, amount: 80_000, accountId, categoryId: 'rent', payee: 'Rent', frequency: 'monthly' as const, startDate: at(1, 5) })
+  const created = async (id: string) => (await db.transactions.toArray()).filter((t) => t.recurringId === id).sort((a, b) => a.date - b.date)
+
+  it('creates each due occurrence once, on its own date', async () => {
+    const { cash } = await setup()
+    const id = await saveRecurring(rent(cash))
+    expect(await runRecurring(at(1, 5))).toBe(1)
+    expect(await runRecurring(at(1, 20))).toBe(0)
+    expect(await runRecurring(at(3, 10))).toBe(2)
+    expect(await runRecurring(at(3, 10))).toBe(0)
+
+    const txs = await created(id)
+    expect(txs.map((t) => t.date)).toEqual([at(1, 5), at(2, 5), at(3, 5)])
+    expect(txs[0]).toMatchObject({ type: 'expense', amount: 80_000, accountId: cash, categoryId: 'rent', payee: 'Rent', source: 'manual' })
+    expect(txs[0]).not.toHaveProperty('frequency')
+  })
+
+  it('stops at the end date and when the schedule is deleted', async () => {
+    const { cash } = await setup()
+    const id = await saveRecurring({ ...rent(cash), endDate: at(2, 28) })
+    await runRecurring(at(6, 1))
+    expect(await created(id)).toHaveLength(2)
+
+    await deleteRecurring(id)
+    await runRecurring(at(12, 1))
+    expect(await created(id)).toHaveLength(2)
+  })
+
+  it('edits a schedule without recreating the past or moving its start', async () => {
+    const { cash } = await setup()
+    const id = await saveRecurring(rent(cash))
+    await runRecurring(at(2, 10))
+    await saveRecurring({ ...rent(cash), id, amount: 85_000, startDate: at(1, 1) })
+    expect(await db.recurring.get(id)).toMatchObject({ amount: 85_000, startDate: at(1, 5), generated: 2 })
+    await runRecurring(at(3, 10))
+    expect((await created(id)).map((t) => t.amount)).toEqual([80_000, 80_000, 85_000])
+  })
+
+  it('rejects an end date before the start, and a zero amount', async () => {
+    const { cash } = await setup()
+    await expect(saveRecurring({ ...rent(cash), endDate: at(1, 4) })).rejects.toThrow('end date')
+    await expect(saveRecurring({ ...rent(cash), amount: 0 })).rejects.toThrow('greater than zero')
+  })
+
+  it('follows the account when it is deleted', async () => {
+    const { old, visa, cash } = await setup()
+    const id = await saveRecurring(rent(old))
+    await deleteAccount(old, { kind: 'move', toAccountId: visa })
+    expect((await db.recurring.get(id))?.accountId).toBe(visa)
+
+    await deleteAccount(visa, { kind: 'delete' })
+    expect(await db.recurring.count()).toBe(0)
+    expect(await db.accounts.get(cash)).toBeDefined()
   })
 })

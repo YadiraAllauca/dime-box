@@ -2,13 +2,14 @@ import { clsx } from 'clsx'
 import { format } from 'date-fns'
 import { ChevronRight, CircleAlert, Plus, TriangleAlert } from 'lucide-react'
 import { Link } from 'react-router'
-import { useState } from 'react'
-import { useBudgets, useCategoryMap, useCategories } from '@/db/hooks'
+import { useMemo, useState } from 'react'
+import { useBudgets, useCategoryMap } from '@/db/hooks'
 import { saveBudget } from '@/db/repo'
 import { useSettings } from '@/db/settings'
 import type { BudgetProgress } from '@/domain/ledger'
 import { formatMoney, parseAmount } from '@/domain/money'
 import type { Budget } from '@/domain/types'
+import { CategoryPicker } from '@/features/transactions/CategoryPicker'
 import { categoryFill } from '@/ui/categoryColors'
 import { BigAmount, Button, Empty, Field, IconButton, IconTile, inputClass, Screen } from '@/ui/primitives'
 import { STATUS_LABEL } from './statusLabels'
@@ -17,13 +18,12 @@ import { useBudgetProgress } from './useBudgetProgress'
 export function BudgetsPage() {
   const { baseCurrency } = useSettings()
   const budgets = useBudgets()
-  const categories = useCategories()
   const categoryMap = useCategoryMap()
   const rows = useBudgetProgress()
   const [adding, setAdding] = useState(false)
   const [monthLabel] = useState(() => format(Date.now(), 'MMMM'))
 
-  const free = categories.filter((c) => c.kind === 'expense' && !c.archived && !budgets.some((b) => b.categoryId === c.id))
+  const budgeted = useMemo(() => new Set(budgets.map((b) => b.categoryId)), [budgets])
   const monthly = rows.filter((p) => p.budget.period === 'monthly')
   const limit = monthly.reduce((s, p) => s + p.budget.limit, 0)
   const spent = monthly.reduce((s, p) => s + p.spent, 0)
@@ -34,7 +34,7 @@ export function BudgetsPage() {
     <Screen
       title="Budgets"
       action={
-        <IconButton label="New budget" onClick={() => setAdding(true)} disabled={free.length === 0}>
+        <IconButton label="New budget" onClick={() => setAdding(true)}>
           <Plus className="size-5" />
         </IconButton>
       }
@@ -60,7 +60,7 @@ export function BudgetsPage() {
 
       {adding && (
         <div className="mt-4">
-          <BudgetForm categories={free} onDone={() => setAdding(false)} currency={baseCurrency} />
+          <BudgetForm budgeted={budgeted} onDone={() => setAdding(false)} currency={baseCurrency} />
         </div>
       )}
 
@@ -119,14 +119,15 @@ function BudgetCard({ progress: p, name, fill, icon, currency }: { progress: Bud
   )
 }
 
-function BudgetForm({ categories, onDone, currency }: { categories: ReturnType<typeof useCategories>; onDone: () => void; currency: string }) {
-  const [categoryId, setCategoryId] = useState(categories[0]?.id ?? '')
+function BudgetForm({ budgeted, onDone, currency }: { budgeted: ReadonlySet<string>; onDone: () => void; currency: string }) {
+  const [categoryId, setCategoryId] = useState<string>()
   const [limit, setLimit] = useState('')
   const [period, setPeriod] = useState<Budget['period']>('monthly')
   const [error, setError] = useState<string>()
 
   async function submit() {
     const value = parseAmount(limit)
+    if (!categoryId) return setError('Pick a category.')
     if (!value || value <= 0) return setError('Enter a limit above zero.')
     await saveBudget({ categoryId, limit: value, period })
     onDone()
@@ -134,13 +135,7 @@ function BudgetForm({ categories, onDone, currency }: { categories: ReturnType<t
 
   return (
     <div className="space-y-4 rounded-card bg-surface p-5">
-      <Field label="Category">
-        <select className={inputClass} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
-      </Field>
+      <CategoryPicker kind="expense" value={categoryId} onChange={setCategoryId} excludeIds={budgeted} onCard />
       <Field label={`Limit (${currency})`}>
         <input className={inputClass} inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="300.00" />
       </Field>

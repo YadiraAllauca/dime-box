@@ -47,8 +47,31 @@ export interface Transaction {
   note?: string
   /** Where the record came from. */
   source: 'manual' | 'capture'
+  /** Schedule that created it, see `Recurring`. */
+  recurringId?: string
   createdAt: number
   updatedAt: number
+}
+
+export type RecurringFrequency = 'daily' | 'weekly' | 'monthly' | 'yearly'
+
+/** A schedule that creates one expense or income per period, see `domain/recurring.ts`. */
+export interface Recurring {
+  id: string
+  type: Exclude<TransactionType, 'transfer'>
+  amount: Minor
+  accountId: string
+  categoryId: string
+  /** Name shown on the schedule and its transactions. */
+  payee?: string
+  frequency: RecurringFrequency
+  /** Epoch ms of the first occurrence (12:00 local); later ones keep its day. Fixed once created. */
+  startDate: number
+  /** Last moment an occurrence may fall on (end of that day), if it ends. */
+  endDate?: number
+  /** How many occurrences have been created so far. */
+  generated: number
+  createdAt: number
 }
 
 export interface Budget {

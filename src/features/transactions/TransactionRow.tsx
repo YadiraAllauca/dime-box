@@ -1,6 +1,6 @@
 import { clsx } from 'clsx'
 import { format, isThisYear } from 'date-fns'
-import { Sparkles } from 'lucide-react'
+import { Repeat, Sparkles } from 'lucide-react'
 import { Link } from 'react-router'
 import { formatMoney } from '@/domain/money'
 import type { Account, Category, Transaction } from '@/domain/types'
@@ -34,6 +34,7 @@ export function TransactionRow({
         <span className="flex items-center gap-1.5 text-[17px] font-medium">
           <span className="truncate">{title}</span>
           {tx.source === 'capture' && <Sparkles className="size-4 shrink-0 text-accent-ink" aria-label="Added from a captured message" />}
+          {tx.recurringId && <Repeat className="size-4 shrink-0 text-muted" aria-label="Recurring" />}
         </span>
         <span className="block truncate text-sm text-muted">
           {subtitle ? `${subtitle}, ` : ''}

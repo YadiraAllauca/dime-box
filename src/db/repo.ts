@@ -1,4 +1,5 @@
-import type { Account, Budget, CaptureItem, Category, Transaction } from '@/domain/types'
+import { dueOccurrences } from '@/domain/recurring'
+import type { Account, Budget, CaptureItem, Category, Recurring, Transaction } from '@/domain/types'
 import { db } from './db'
 
 type NewTransaction = Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'>
@@ -31,6 +32,74 @@ function validateTransaction(t: NewTransaction): void {
   }
 }
 
+export type RecurringInput = Omit<Recurring, 'id' | 'createdAt' | 'generated'> & { id?: string }
+
+/**
+ * Create or edit a schedule. An edit keeps the start date and what was already created.
+ * Call `runRecurring()` afterwards to record the occurrences already due.
+ */
+export async function saveRecurring(input: RecurringInput): Promise<string> {
+  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new Error('Amount must be greater than zero')
+  const existing = input.id ? await db.recurring.get(input.id) : undefined
+  const startDate = existing?.startDate ?? input.startDate
+  if (input.endDate !== undefined && input.endDate < startDate) throw new Error('The end date must be on or after the start date')
+  const id = existing?.id ?? crypto.randomUUID()
+  const payee = input.payee?.trim()
+  await db.recurring.put({
+    id,
+    type: input.type,
+    amount: input.amount,
+    accountId: input.accountId,
+    categoryId: input.categoryId,
+    frequency: input.frequency,
+    startDate,
+    ...(payee ? { payee } : {}),
+    ...(input.endDate !== undefined ? { endDate: input.endDate } : {}),
+    generated: existing?.generated ?? 0,
+    createdAt: existing?.createdAt ?? Date.now(),
+  })
+  return id
+}
+
+/** Delete a schedule. Transactions it already created are kept. */
+export async function deleteRecurring(id: string): Promise<void> {
+  await db.recurring.delete(id)
+}
+
+/**
+ * Create the transactions of every occurrence that has arrived, once each.
+ * Returns how many were created.
+ */
+export async function runRecurring(now: number = Date.now()): Promise<number> {
+  return db.transaction('rw', [db.recurring, db.transactions, db.accounts], async () => {
+    const accountIds = new Set(await db.accounts.toCollection().primaryKeys())
+    let created = 0
+    for (const rule of await db.recurring.toArray()) {
+      if (!accountIds.has(rule.accountId)) continue
+      const due = dueOccurrences(rule, now)
+      if (due.dates.length === 0) continue
+      await db.transactions.bulkAdd(
+        due.dates.map((date) => ({
+          id: crypto.randomUUID(),
+          type: rule.type,
+          amount: rule.amount,
+          accountId: rule.accountId,
+          categoryId: rule.categoryId,
+          ...(rule.payee ? { payee: rule.payee } : {}),
+          date,
+          source: 'manual' as const,
+          recurringId: rule.id,
+          createdAt: now,
+          updatedAt: now,
+        })),
+      )
+      await db.recurring.update(rule.id, { generated: due.generated })
+      created += due.dates.length
+    }
+    return created
+  })
+}
+
 export async function saveAccount(input: Omit<Account, 'id' | 'createdAt'> & { id?: string }): Promise<string> {
   const id = input.id ?? crypto.randomUUID()
   const existing = input.id ? await db.accounts.get(input.id) : undefined
@@ -45,7 +114,7 @@ export type DeleteAccountMode = { kind: 'move'; toAccountId: string } | { kind: 
  * deleted with it. Transfers that would become self-transfers after a move are removed.
  */
 export async function deleteAccount(id: string, mode: DeleteAccountMode): Promise<void> {
-  await db.transaction('rw', [db.accounts, db.transactions, db.settings], async () => {
+  await db.transaction('rw', [db.accounts, db.transactions, db.settings, db.recurring], async () => {
     if ((await db.accounts.count()) <= 1) throw new Error('Keep at least one account. Add another one first.')
     if (mode.kind === 'move' && (mode.toAccountId === id || !(await db.accounts.get(mode.toAccountId)))) {
       throw new Error('Pick another account to move the transactions to.')
@@ -67,6 +136,11 @@ export async function deleteAccount(id: string, mode: DeleteAccountMode): Promis
       await db.transactions.bulkDelete(selfTransfers.map((t) => t.id))
       await db.transactions.bulkPut(moved.filter((t) => !selfTransfers.includes(t)))
     }
+
+    // Schedules follow the same choice as the transactions.
+    const schedules = (await db.recurring.toArray()).filter((r) => r.accountId === id)
+    if (mode.kind === 'delete') await db.recurring.bulkDelete(schedules.map((r) => r.id))
+    else await db.recurring.bulkPut(schedules.map((r) => ({ ...r, accountId: mode.toAccountId })))
 
     await db.accounts.delete(id)
     const capture = await db.settings.get('captureAccountId')
