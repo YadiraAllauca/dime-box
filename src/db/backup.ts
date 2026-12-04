@@ -56,10 +56,11 @@ const budget = z.object({
 
 const schedule = z.object({
   id,
-  type: z.enum(['income', 'expense']),
+  type: z.enum(['income', 'expense', 'transfer']),
   amount: minor.positive(),
   accountId: id,
-  categoryId: id,
+  toAccountId: z.string().optional(),
+  categoryId: z.string().optional(),
   payee: z.string().optional(),
   frequency: z.enum(['daily', 'weekly', 'monthly', 'yearly']),
   startDate: z.number(),

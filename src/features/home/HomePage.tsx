@@ -116,7 +116,7 @@ export function HomePage() {
           <div className="mt-3">
             <TypeChips value={filter} onChange={setFilter} />
           </div>
-          <TransactionList txs={shown} empty="Try another search or filter." />
+          <TransactionList key={`${filter}:${query}`} txs={shown} empty="Try another search or filter." />
         </>
       )}
     </div>

@@ -106,11 +106,31 @@ describe('recurring schedules', () => {
     await expect(saveRecurring({ ...rent(cash), amount: 0 })).rejects.toThrow('greater than zero')
   })
 
+  it('creates recurring transfers between two accounts', async () => {
+    const { visa, cash } = await setup()
+    const save = { type: 'transfer' as const, amount: 10_000, accountId: cash, toAccountId: visa, payee: 'To savings', frequency: 'weekly' as const, startDate: at(1, 5) }
+    const id = await saveRecurring(save)
+    await runRecurring(at(1, 12))
+    const txs = await created(id)
+    expect(txs).toHaveLength(2)
+    expect(txs[0]).toMatchObject({ type: 'transfer', accountId: cash, toAccountId: visa, note: 'To savings' })
+    expect(txs[0]).not.toHaveProperty('categoryId')
+    expect(txs[0]).not.toHaveProperty('payee')
+
+    await expect(saveRecurring({ ...save, toAccountId: cash })).rejects.toThrow('must differ')
+    await expect(saveRecurring({ ...save, toAccountId: undefined })).rejects.toThrow('destination')
+    await expect(saveRecurring({ ...rent(cash), categoryId: undefined })).rejects.toThrow('category')
+  })
+
   it('follows the account when it is deleted', async () => {
     const { old, visa, cash } = await setup()
     const id = await saveRecurring(rent(old))
+    const kept = await saveRecurring({ type: 'transfer', amount: 100, accountId: cash, toAccountId: old, frequency: 'monthly', startDate: at(1, 5) })
+    const self = await saveRecurring({ type: 'transfer', amount: 100, accountId: old, toAccountId: visa, frequency: 'monthly', startDate: at(1, 5) })
     await deleteAccount(old, { kind: 'move', toAccountId: visa })
     expect((await db.recurring.get(id))?.accountId).toBe(visa)
+    expect(await db.recurring.get(kept)).toMatchObject({ accountId: cash, toAccountId: visa })
+    expect(await db.recurring.get(self)).toBeUndefined()
 
     await deleteAccount(visa, { kind: 'delete' })
     expect(await db.recurring.count()).toBe(0)

@@ -1,6 +1,6 @@
 import { format, isToday, isYesterday, startOfDay } from 'date-fns'
 import { clsx } from 'clsx'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAccounts, useCategoryMap } from '@/db/hooks'
 import { useSettings } from '@/db/settings'
 import type { Transaction, TransactionType } from '@/domain/types'
@@ -44,20 +44,50 @@ export function TypeChips({ value, onChange, options = TYPE_FILTERS }: { value: 
   )
 }
 
-/** Transactions grouped by day, newest first (input order is kept within the list). */
+/** Rows drawn at first, and added each time the end of the list comes into view. */
+const PAGE = 40
+
+/**
+ * Transactions grouped by day, newest first (input order is kept within the list).
+ * Only the first rows are drawn; more are added as the user scrolls (infinite scroll),
+ * so a long history doesn't slow the screen down. Give it a `key` to start over when the filter changes.
+ */
 export function TransactionList({ txs, empty = 'Try another filter or add a transaction.' }: { txs: readonly Transaction[]; empty?: string }) {
   const { baseCurrency } = useSettings()
   const categories = useCategoryMap()
   const accounts = useAccounts(true)
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts])
+  // Without IntersectionObserver (very old browsers) draw everything at once.
+  const [shown, setShown] = useState(() => (typeof IntersectionObserver === 'undefined' ? Infinity : PAGE))
+  const sentinel = useRef<HTMLDivElement>(null)
+  const hasMore = shown < txs.length
+
+  useEffect(() => {
+    const el = sentinel.current
+    if (!el || !hasMore) return
+    // Start loading a little before the end is reached, so scrolling never stops.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return
+        setShown((n) => n + PAGE)
+        // Observe again: if the end is still in view after adding rows, this fires once more.
+        observer.unobserve(el)
+        observer.observe(el)
+      },
+      { rootMargin: '600px' },
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [hasMore])
+
   const groups = useMemo(() => {
     const out = new Map<number, Transaction[]>()
-    for (const t of txs) {
+    for (const t of txs.slice(0, shown)) {
       const day = startOfDay(t.date).getTime()
       out.set(day, [...(out.get(day) ?? []), t])
     }
     return [...out.entries()]
-  }, [txs])
+  }, [txs, shown])
 
   if (groups.length === 0) return <Empty title="Nothing here">{empty}</Empty>
   return (
@@ -79,6 +109,7 @@ export function TransactionList({ txs, empty = 'Try another filter or add a tran
           </div>
         </section>
       ))}
+      {hasMore && <div ref={sentinel} aria-hidden className="h-px" />}
     </>
   )
 }

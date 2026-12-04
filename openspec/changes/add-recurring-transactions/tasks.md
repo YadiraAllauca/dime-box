@@ -15,6 +15,10 @@
 - [x] 3.1 Recurring screen: list, add/edit form, delete; linked from Settings
 - [x] 3.2 Run generation on app open and on return to foreground; repeat icon on rows
 
-## 4. Verify
+## 4. Transfers
 
-- [x] 4.1 `pnpm check` and `pnpm build` pass
+- [x] 4.1 Schedules of type transfer (destination account, no category): types, backup schema, repo validation and generation, account deletion, form; tests
+
+## 5. Verify
+
+- [x] 5.1 `pnpm check` and `pnpm build` pass

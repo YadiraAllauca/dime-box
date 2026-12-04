@@ -1,11 +1,15 @@
 ## ADDED Requirements
 
 ### Requirement: Set up a recurring transaction
-A Recurring screen, reachable from Settings, SHALL let the user add a schedule with: type (expense or income), amount above zero, category of that type, account, optional name, frequency (every day, every week, every month or every year), start date, and optional end date. The end date SHALL NOT be before the start date. The user SHALL be able to edit every field of a schedule except its start date, and to delete it. Deleting a schedule SHALL keep the transactions it already created.
+A Recurring screen, reachable from Settings, SHALL let the user add a schedule with: type (expense, income or transfer), amount above zero, account, a category of that type (expense and income) or a different destination account (transfer), optional name, frequency (every day, every week, every month or every year), start date, and optional end date. The end date SHALL NOT be before the start date. The user SHALL be able to edit every field of a schedule except its start date, and to delete it. Deleting a schedule SHALL keep the transactions it already created.
 
 #### Scenario: Monthly rent with an end
 - **WHEN** the user adds an 800.00 "Rent" expense every month from 5 January until 30 June
 - **THEN** the schedule is listed with its amount, "Every month" and its next date
+
+#### Scenario: Monthly transfer to savings
+- **WHEN** the user adds a 100.00 transfer from "Bank" to "Trip" every month
+- **THEN** each month a transfer from "Bank" to "Trip" is recorded; it is recorded even if "Bank" doesn't have enough, leaving it negative
 
 #### Scenario: End before start
 - **WHEN** the user picks an end date before the start date

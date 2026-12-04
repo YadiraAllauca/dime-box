@@ -24,7 +24,7 @@ export async function deleteTransaction(id: string): Promise<void> {
   await db.transactions.delete(id)
 }
 
-function validateTransaction(t: NewTransaction): void {
+function validateTransaction(t: Pick<NewTransaction, 'type' | 'amount' | 'accountId' | 'toAccountId'>): void {
   if (!Number.isSafeInteger(t.amount) || t.amount <= 0) throw new Error('Amount must be greater than zero')
   if (t.type === 'transfer') {
     if (!t.toAccountId) throw new Error('Pick a destination account')
@@ -39,7 +39,8 @@ export type RecurringInput = Omit<Recurring, 'id' | 'createdAt' | 'generated'> &
  * Call `runRecurring()` afterwards to record the occurrences already due.
  */
 export async function saveRecurring(input: RecurringInput): Promise<string> {
-  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new Error('Amount must be greater than zero')
+  validateTransaction(input)
+  if (input.type !== 'transfer' && !input.categoryId) throw new Error('Pick a category')
   const existing = input.id ? await db.recurring.get(input.id) : undefined
   const startDate = existing?.startDate ?? input.startDate
   if (input.endDate !== undefined && input.endDate < startDate) throw new Error('The end date must be on or after the start date')
@@ -50,7 +51,7 @@ export async function saveRecurring(input: RecurringInput): Promise<string> {
     type: input.type,
     amount: input.amount,
     accountId: input.accountId,
-    categoryId: input.categoryId,
+    ...(input.type === 'transfer' ? { toAccountId: input.toAccountId! } : { categoryId: input.categoryId! }),
     frequency: input.frequency,
     startDate,
     ...(payee ? { payee } : {}),
@@ -75,7 +76,7 @@ export async function runRecurring(now: number = Date.now()): Promise<number> {
     const accountIds = new Set(await db.accounts.toCollection().primaryKeys())
     let created = 0
     for (const rule of await db.recurring.toArray()) {
-      if (!accountIds.has(rule.accountId)) continue
+      if (!accountIds.has(rule.accountId) || (rule.toAccountId && !accountIds.has(rule.toAccountId))) continue
       const due = dueOccurrences(rule, now)
       if (due.dates.length === 0) continue
       await db.transactions.bulkAdd(
@@ -84,8 +85,8 @@ export async function runRecurring(now: number = Date.now()): Promise<number> {
           type: rule.type,
           amount: rule.amount,
           accountId: rule.accountId,
-          categoryId: rule.categoryId,
-          ...(rule.payee ? { payee: rule.payee } : {}),
+          ...(rule.type === 'transfer' ? { toAccountId: rule.toAccountId! } : { categoryId: rule.categoryId! }),
+          ...(rule.payee ? (rule.type === 'transfer' ? { note: rule.payee } : { payee: rule.payee }) : {}),
           date,
           source: 'manual' as const,
           recurringId: rule.id,
@@ -138,9 +139,20 @@ export async function deleteAccount(id: string, mode: DeleteAccountMode): Promis
     }
 
     // Schedules follow the same choice as the transactions.
-    const schedules = (await db.recurring.toArray()).filter((r) => r.accountId === id)
+    const schedules = (await db.recurring.toArray()).filter((r) => r.accountId === id || r.toAccountId === id)
     if (mode.kind === 'delete') await db.recurring.bulkDelete(schedules.map((r) => r.id))
-    else await db.recurring.bulkPut(schedules.map((r) => ({ ...r, accountId: mode.toAccountId })))
+    else {
+      const to = mode.toAccountId
+      const moved = schedules.map((r) => ({
+        ...r,
+        accountId: r.accountId === id ? to : r.accountId,
+        ...(r.toAccountId ? { toAccountId: r.toAccountId === id ? to : r.toAccountId } : {}),
+      }))
+      // Like transactions: a transfer between the two accounts would become a self-transfer.
+      const self = moved.filter((r) => r.type === 'transfer' && r.accountId === r.toAccountId)
+      await db.recurring.bulkDelete(self.map((r) => r.id))
+      await db.recurring.bulkPut(moved.filter((r) => !self.includes(r)))
+    }
 
     await db.accounts.delete(id)
     const capture = await db.settings.get('captureAccountId')

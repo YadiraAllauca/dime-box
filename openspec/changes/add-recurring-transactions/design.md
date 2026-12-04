@@ -6,11 +6,11 @@ The app has no backend and no background jobs. An earlier attempt put a "Repeat"
 
 **Goals:** one simple form to set up a recurring expense or income with start and end dates; never duplicate; never lose an occurrence.
 
-**Non-Goals:** recurring transfers, custom intervals (every 2 weeks), reminders/notifications, "ask before saving", changing a schedule's start date after it is created.
+**Non-Goals:** custom intervals (every 2 weeks), reminders/notifications, "ask before saving", changing a schedule's start date after it is created.
 
 ## Decisions
 
-- **New table `recurring`** (Dexie version 2, key `id`). A schedule stores the template (type, amount, account, category, payee, note), `frequency` (`daily | weekly | monthly | yearly`), `startDate`, optional `endDate` (end of that day, inclusive) and `generated`, the count of occurrences already created.
+- **New table `recurring`** (Dexie version 2, key `id`). A schedule stores the template (type, amount, account, and category or destination account), an optional name (`payee`; written as the note on transfers), `frequency` (`daily | weekly | monthly | yearly`), `startDate`, optional `endDate` (end of that day, inclusive) and `generated`, the count of occurrences already created.
 - **Occurrence k = start + k periods**, computed from the start date with date-fns (`addDays/addWeeks/addMonths/addYears`). Anchoring on the start avoids drift (31 Jan → 28 Feb → 31 Mar). A counter instead of a "next date" makes "created only once" a simple comparison, and is why the start date is fixed after creation.
 - **Dates only.** The form asks for days, not times; occurrences are dated at 12:00 local time of their day so they sort sensibly and survive DST changes.
 - **Pure domain** in `src/domain/recurring.ts`: `occurrenceDate`, `dueOccurrences(rule, now)`, `nextOccurrence(rule)`. Tested with Vitest.

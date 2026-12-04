@@ -4,7 +4,7 @@ Rent, subscriptions and loan payments repeat on a schedule and often stop on a k
 
 ## What Changes
 
-- A "Recurring" screen (from Settings) where the user sets up a recurring expense or income by hand: amount, category, account, an optional name, how often (every day, week, month or year), a start date and an optional end date.
+- A "Recurring" screen (from Settings) where the user sets up a recurring expense, income or transfer by hand: amount, category (or destination account for a transfer), account, an optional name, how often (every day, week, month or year), a start date and an optional end date.
 - The app creates each occurrence as a normal transaction when its date arrives. There is no backend, so occurrences are created the next time the app is opened, catching up on any that were missed.
 - The screen lists the schedules with their next date, and lets the user edit or delete them. Deleting keeps the transactions already created.
 - The transaction form is not changed.
@@ -16,7 +16,7 @@ Plain web code only; no native (Capacitor) code. No notifications in this change
 
 ### New Capabilities
 
-- `recurring-transactions`: schedules that create an expense or income every day, week, month or year from a start date until an optional end date.
+- `recurring-transactions`: schedules that create an expense, income or transfer every day, week, month or year from a start date until an optional end date.
 
 ### Modified Capabilities
 

@@ -5,7 +5,7 @@ The system SHALL let the user delete an account permanently, unless it is the on
 - move them to another account. A transfer between the two accounts becomes a self-transfer and SHALL be removed.
 - delete them, including transfers to or from the account.
 
-Recurring schedules on the account SHALL follow the same choice: moved to the other account, or deleted.
+Recurring schedules on the account SHALL follow the same choice: moved to the other account (a recurring transfer between the two accounts is removed), or deleted.
 
 The deletion SHALL be atomic. A default capture account pointing to the deleted account SHALL be cleared.
 

@@ -55,14 +55,17 @@ export interface Transaction {
 
 export type RecurringFrequency = 'daily' | 'weekly' | 'monthly' | 'yearly'
 
-/** A schedule that creates one expense or income per period, see `domain/recurring.ts`. */
+/** A schedule that creates one expense, income or transfer per period, see `domain/recurring.ts`. */
 export interface Recurring {
   id: string
-  type: Exclude<TransactionType, 'transfer'>
+  type: TransactionType
   amount: Minor
   accountId: string
-  categoryId: string
-  /** Name shown on the schedule and its transactions. */
+  /** Destination account; transfers only. */
+  toAccountId?: string
+  /** Absent for transfers. */
+  categoryId?: string
+  /** Name shown on the schedule; becomes the payee (or the note of a transfer). */
   payee?: string
   frequency: RecurringFrequency
   /** Epoch ms of the first occurrence (12:00 local); later ones keep its day. Fixed once created. */
