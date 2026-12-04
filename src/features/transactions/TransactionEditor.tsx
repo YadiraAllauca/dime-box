@@ -1,18 +1,16 @@
-import { clsx } from 'clsx'
 import { format } from 'date-fns'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import { db } from '@/db/db'
-import { useAccounts, useCategories } from '@/db/hooks'
+import { useAccounts } from '@/db/hooks'
 import { addTransaction, deleteTransaction, updateTransaction } from '@/db/repo'
 import { useSettings } from '@/db/settings'
 import { formatMoney } from '@/domain/money'
 import type { Transaction, TransactionType } from '@/domain/types'
-import { CategoryIcon } from '@/ui/CategoryIcon'
-import { categoryFill } from '@/ui/categoryColors'
 import { Keypad } from '@/ui/Keypad'
+import { CategoryPicker } from './CategoryPicker'
 import { BigAmount, Button, Field, IconButton, inputClass, Screen, Segmented } from '@/ui/primitives'
 import { useGoBack } from '@/ui/useGoBack'
 
@@ -41,7 +39,6 @@ function EditorBody({ id, existing, initialType }: { id: string | undefined; exi
   const goBack = useGoBack()
   const { baseCurrency } = useSettings()
   const accounts = useAccounts()
-  const categories = useCategories()
 
   const [type, setType] = useState<TransactionType>(existing?.type ?? initialType)
   const [amount, setAmount] = useState(existing?.amount ?? 0)
@@ -55,7 +52,6 @@ function EditorBody({ id, existing, initialType }: { id: string | undefined; exi
   const [error, setError] = useState<string>()
 
   const account = accountId ?? accounts[0]?.id
-  const visibleCategories = categories.filter((c) => !c.archived && c.kind === type)
 
   async function save() {
     setError(undefined)
@@ -115,28 +111,7 @@ function EditorBody({ id, existing, initialType }: { id: string | undefined; exi
       ) : (
         <div className="space-y-5">
           {type !== 'transfer' && (
-            <fieldset>
-              <legend className="mb-2 text-sm font-medium text-muted">Category</legend>
-              <div className="grid grid-cols-4 gap-2">
-                {visibleCategories.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setCategoryId(c.id)}
-                    aria-pressed={categoryId === c.id}
-                    className={clsx(
-                      'flex flex-col items-center gap-1.5 rounded-tile p-2 text-center text-[11px] leading-tight font-medium',
-                      categoryId === c.id ? 'bg-ink text-white' : 'bg-surface',
-                    )}
-                  >
-                    <span className="grid size-9 place-items-center rounded-full text-ink" style={{ backgroundColor: categoryFill(c) }}>
-                      <CategoryIcon name={c.icon} className="size-[18px]" />
-                    </span>
-                    <span className="line-clamp-2">{c.name}</span>
-                  </button>
-                ))}
-              </div>
-            </fieldset>
+            <CategoryPicker kind={type} value={categoryId} onChange={setCategoryId} />
           )}
 
           <Field label={type === 'transfer' ? 'From account' : 'Account'}>
