@@ -16,6 +16,8 @@ export interface Settings {
   voiceLanguage: '' | 'es' | 'en'
   baseCurrency: string
   displayName: string
+  /** Mask balance amounts on Home. Device-only. */
+  hideBalances: boolean
   /** Also deliver budget alerts as phone notifications. Device-only. */
   budgetNotifications: boolean
   /** Alert keys already announced (`budgetId:period:level`). Device-only. */
@@ -32,6 +34,7 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceLanguage: '',
   baseCurrency: 'USD',
   displayName: '',
+  hideBalances: false,
   budgetNotifications: false,
   budgetAlertsSent: [],
 }
@@ -42,6 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
  */
 export const DEVICE_ONLY_SETTING_KEYS: ReadonlySet<string> = new Set<keyof Settings>([
   'anthropicApiKey',
+  'hideBalances',
   'budgetNotifications',
   'budgetAlertsSent',
 ])

@@ -1,10 +1,10 @@
 import { format } from 'date-fns'
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Inbox, Search } from 'lucide-react'
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronRight, Eye, EyeOff, Inbox, Search } from 'lucide-react'
 import { QuickAddSheet, type QuickAddType } from './QuickAddSheet'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useBalances, useCaptures, useCategoryMap, useTransactions } from '@/db/hooks'
-import { useSettings } from '@/db/settings'
+import { setSetting, useSettings } from '@/db/settings'
 import { filterTransactions, monthPeriod, totals } from '@/domain/ledger'
 import { formatMoney } from '@/domain/money'
 import { TransactionList, TypeChips, type TypeFilter } from '@/features/transactions/TransactionList'
@@ -24,6 +24,7 @@ export function HomePage() {
   const m = totals(monthTxs)
   const [adding, setAdding] = useState<QuickAddType>()
   const currency = settings.baseCurrency
+  const hidden = settings.hideBalances
   const initial = (settings.displayName || 'D').slice(0, 1).toUpperCase()
 
   return (
@@ -50,17 +51,26 @@ export function HomePage() {
 
       <QuickAddSheet type={adding} onClose={() => setAdding(undefined)} />
 
-      <p className="mt-8 text-[15px] text-muted">Total balance</p>
-      <BigAmount minor={total} currency={currency} className="block text-[44px] leading-tight" muted="text-muted" />
-      {hasSavings && (
-        <Link to="/accounts" className="mt-2 flex gap-2 text-sm">
-          <span className="rounded-full bg-gain-soft px-3 py-1.5">
-            Available <b className="tabular-nums">{formatMoney(available, currency)}</b>
-          </span>
-          <span className="rounded-full bg-surface px-3 py-1.5">
-            Savings <b className="tabular-nums">{formatMoney(savings, currency)}</b>
-          </span>
-        </Link>
+      <div className="mt-7 flex items-center gap-2">
+        <p className="text-[15px] text-muted">
+          Total balance{hasSavings && <b className="ml-1.5 font-semibold text-ink tabular-nums">{hidden ? MASK : formatMoney(total, currency)}</b>}
+        </p>
+        <button
+          type="button"
+          onClick={() => void setSetting('hideBalances', !hidden)}
+          aria-pressed={hidden}
+          aria-label="Hide balances"
+          className="-my-2 grid size-9 place-items-center rounded-full text-muted"
+        >
+          {hidden ? <EyeOff className="size-[18px]" /> : <Eye className="size-[18px]" />}
+        </button>
+      </div>
+      {hasSavings ? (
+        <BalanceSplitBar available={hidden ? MASK : formatMoney(available, currency)} savings={hidden ? MASK : formatMoney(savings, currency)} shares={[available, savings]} />
+      ) : hidden ? (
+        <span className="block text-[44px] leading-tight font-bold tracking-tight">{MASK}</span>
+      ) : (
+        <BigAmount minor={total} currency={currency} className="block text-[44px] leading-tight" muted="text-muted" />
       )}
 
       <div className="mt-6 grid grid-cols-3 gap-2.5">
@@ -69,12 +79,11 @@ export function HomePage() {
         <QuickAction label="Transfer" icon={<ArrowLeftRight className="size-6" />} className="bg-surface" onClick={() => setAdding('transfer')} />
       </div>
 
-      <Link to="/reports" className="mt-3 flex items-center justify-between rounded-tile bg-surface px-5 py-4">
-        <span className="text-sm text-muted">{format(month.start, 'MMMM')}</span>
-        <span className="flex gap-4 text-sm font-semibold tabular-nums">
-          <span className="text-gain">{formatMoney(m.income, currency, { sign: true })}</span>
-          <span className="text-loss">{formatMoney(-m.expense, currency)}</span>
-        </span>
+      <Link to="/reports" aria-label={`${format(month.start, 'MMMM')} report`} className="mt-3 flex items-center gap-3 rounded-tile bg-surface py-3 pr-3 pl-5">
+        <span className="flex-1 text-[15px] font-semibold">{format(month.start, 'MMMM')}</span>
+        <MonthFigure label="Income" amount={formatMoney(m.income, currency)} icon={<ArrowDownLeft className="size-3.5" />} tone="bg-gain-soft" />
+        <MonthFigure label="Spent" amount={formatMoney(m.expense, currency)} icon={<ArrowUpRight className="size-3.5" />} tone="bg-accent" />
+        <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden />
       </Link>
 
       {pending.length > 0 && (
@@ -113,6 +122,46 @@ export function HomePage() {
     </div>
   )
 }
+
+/**
+ * Where the total sits, as one capsule: the green part is money you can spend, the white
+ * rest is money set aside. Each part is as wide as its share, but never narrower than its text.
+ * Opens Wallet.
+ */
+function BalanceSplitBar({ available, savings, shares }: { available: string; savings: string; shares: [number, number] }) {
+  // Layout only (not money math): relative widths of the two parts.
+  const a = Math.max(shares[0], 0)
+  const s = Math.max(shares[1], 0)
+  const part = (grow: number) => ({ flex: `${a + s > 0 ? grow : 1} 1 0%` })
+  return (
+    <Link to="/accounts" aria-label="Open Wallet" className="mt-2 flex rounded-card bg-surface p-1.5">
+      <span className="min-w-max rounded-[1.6rem] bg-gain-soft px-4 py-3" style={part(a)}>
+        <span className="block text-[13px] text-ink/70">Available</span>
+        <span className="block text-2xl leading-tight font-bold tracking-tight tabular-nums">{available}</span>
+      </span>
+      <span className="min-w-max px-4 py-3" style={part(s)}>
+        <span className="block text-[13px] text-muted">Savings</span>
+        <span className="block text-2xl leading-tight font-bold tracking-tight tabular-nums">{savings}</span>
+      </span>
+    </Link>
+  )
+}
+
+/** One figure of the month summary; the icon chip repeats the Income / Expense button above it. */
+function MonthFigure({ label, amount, icon, tone }: { label: string; amount: string; icon: ReactNode; tone: string }) {
+  return (
+    <span className="flex items-center gap-1.5 text-sm font-semibold tabular-nums">
+      <span className={`grid size-6 shrink-0 place-items-center rounded-full ${tone}`} aria-hidden>
+        {icon}
+      </span>
+      <span className="sr-only">{label}</span>
+      {amount}
+    </span>
+  )
+}
+
+/** Shown in place of an amount while balances are hidden. */
+const MASK = '••••'
 
 const round = 'grid size-14 place-items-center rounded-full bg-surface'
 
