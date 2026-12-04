@@ -9,7 +9,6 @@ import { VoicePage } from '@/features/voice/VoicePage'
 import { CategoriesPage } from '@/features/categories/CategoriesPage'
 import { HomePage } from '@/features/home/HomePage'
 import { ReportsPage } from '@/features/reports/ReportsPage'
-import { ImportMyMoneyPage } from '@/features/import/ImportMyMoneyPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import { AccountDetailPage } from '@/features/accounts/AccountDetailPage'
 import { BudgetDetailPage } from '@/features/budgets/BudgetDetailPage'
@@ -39,7 +38,6 @@ export const router = createBrowserRouter([
       { path: 'screenshot', element: <ScreenshotPage /> },
       { path: 'screenshot/:id', element: <ScreenshotPage /> },
       { path: 'settings', element: <SettingsPage /> },
-      { path: 'settings/import', element: <ImportMyMoneyPage /> },
     ],
   },
 ])

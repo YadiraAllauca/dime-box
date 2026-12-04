@@ -7,8 +7,6 @@ import { useBalances, useCaptures, useCategoryMap, useTransactions } from '@/db/
 import { useSettings } from '@/db/settings'
 import { filterTransactions, monthPeriod, totals } from '@/domain/ledger'
 import { formatMoney } from '@/domain/money'
-import { STATUS_LABEL } from '@/features/budgets/statusLabels'
-import { useBudgetProgress } from '@/features/budgets/useBudgetProgress'
 import { TransactionList, TypeChips, type TypeFilter } from '@/features/transactions/TransactionList'
 import { BigAmount, Empty, inputClass } from '@/ui/primitives'
 
@@ -22,7 +20,6 @@ export function HomePage() {
   const [query, setQuery] = useState('')
   const categories = useCategoryMap()
   const pending = useCaptures(['pending', 'suggested', 'failed'])
-  const atRisk = useBudgetProgress().filter((p) => p.status !== 'ok')
   const shown = useMemo(() => filterTransactions(all, { type: filter, query }, (id) => categories.get(id)?.name), [all, filter, query, categories])
   const m = totals(monthTxs)
   const [adding, setAdding] = useState<QuickAddType>()
@@ -87,33 +84,6 @@ export function HomePage() {
           </span>
           <span className="rounded-full bg-ink px-3 py-1 text-xs font-bold text-white">Review</span>
         </Link>
-      )}
-
-      {atRisk.length > 0 && (
-        <section className="mt-3 rounded-tile bg-surface p-4" aria-label="Budgets at risk">
-          <div className="flex items-center justify-between">
-            <h2 className="font-semibold">Budgets at risk</h2>
-            <Link to="/budgets" className="text-sm font-medium text-muted">See all</Link>
-          </div>
-          <ul className="mt-2 space-y-2">
-            {atRisk.slice(0, 3).map((p) => {
-              const status = STATUS_LABEL[p.status]
-              const Icon = status.icon
-              const name = categories.get(p.budget.categoryId)?.name ?? 'Category'
-              return (
-                <li key={p.budget.id}>
-                  <Link to={`/budgets/${p.budget.id}`} className="flex items-center gap-3 text-sm">
-                  <Icon className={`size-5 shrink-0 ${status.className}`} aria-hidden />
-                  <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
-                  <span className={`font-semibold tabular-nums ${status.className}`}>
-                    {p.remaining < 0 ? `${formatMoney(-p.remaining, currency)} over` : `${formatMoney(p.remaining, currency)} left`}
-                  </span>
-                  </Link>
-                </li>
-              )
-            })}
-          </ul>
-        </section>
       )}
 
       <h2 className="mt-9 text-[28px] font-semibold tracking-tight">Transactions</h2>
