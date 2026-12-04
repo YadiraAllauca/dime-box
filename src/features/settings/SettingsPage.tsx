@@ -1,6 +1,8 @@
 import { ChevronRight, Download, Eye, EyeOff, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { format } from 'date-fns'
 import { Link } from 'react-router'
+import { DATE_TIME_FORMAT } from '@/ui/DateField'
 import { exportBackupFile, parseBackup, restoreBackup } from '@/db/backup'
 import { useAccounts } from '@/db/hooks'
 import { setSetting, useSettings } from '@/db/settings'
@@ -38,7 +40,7 @@ export function SettingsPage() {
     try {
       const backup = parseBackup(await file.text())
       const count = backup.data.transactions.length
-      if (!confirm(`Replace all data on this phone with the backup from ${new Date(backup.exportedAt).toLocaleString()} (${count} transactions)?`)) return
+      if (!confirm(`Replace all data on this phone with the backup from ${format(backup.exportedAt, DATE_TIME_FORMAT)} (${count} transactions)?`)) return
       await restoreBackup(backup)
       setStatus(`Backup restored: ${count} transactions.`)
     } catch (e) {

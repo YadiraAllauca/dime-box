@@ -8,6 +8,7 @@ import { nextOccurrence } from '@/domain/recurring'
 import type { Recurring, RecurringFrequency } from '@/domain/types'
 import { CategoryPicker } from '@/features/transactions/CategoryPicker'
 import { categoryFill } from '@/ui/categoryColors'
+import { DATE_FORMAT, DateField } from '@/ui/DateField'
 import { Button, Empty, Field, IconTile, inputClass, Screen, Segmented } from '@/ui/primitives'
 
 const TYPES = [
@@ -23,7 +24,7 @@ const FREQUENCIES: Array<{ value: RecurringFrequency; label: string }> = [
 ]
 
 const toInput = (ts: number) => format(ts, 'yyyy-MM-dd')
-const day = (ts: number) => format(ts, 'd MMM yyyy')
+const day = (ts: number) => format(ts, DATE_FORMAT)
 
 /** `yyyy-MM-dd` from a date input → that local day at the given time. */
 function fromInput(value: string, hours: number, minutes = 0, seconds = 0, ms = 0): number {
@@ -157,10 +158,10 @@ function RecurringForm({ initial, currency, onDone }: { initial: Partial<Recurri
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="From" hint={initial.id ? "The start date can't be changed." : 'A past date also records the ones already due.'}>
-          <input type="date" className={inputClass} value={start} onChange={(e) => setStart(e.target.value)} disabled={Boolean(initial.id)} />
+          <DateField value={start} onChange={setStart} disabled={Boolean(initial.id)} />
         </Field>
         <Field label="Until" hint="Optional. Empty repeats with no end.">
-          <input type="date" className={inputClass} value={end} min={start} onChange={(e) => setEnd(e.target.value)} />
+          <DateField value={end} min={start} onChange={setEnd} clearable placeholder="No end" />
         </Field>
       </div>
       {error && <p role="alert" className="text-sm font-medium text-loss">{error}</p>}

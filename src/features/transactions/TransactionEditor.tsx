@@ -9,6 +9,7 @@ import { addTransaction, deleteTransaction, updateTransaction } from '@/db/repo'
 import { useSettings } from '@/db/settings'
 import { formatMoney } from '@/domain/money'
 import type { Transaction, TransactionType } from '@/domain/types'
+import { DateField } from '@/ui/DateField'
 import { Keypad } from '@/ui/Keypad'
 import { CategoryPicker } from './CategoryPicker'
 import { BigAmount, Button, Field, IconButton, inputClass, Screen, Segmented } from '@/ui/primitives'
@@ -134,7 +135,7 @@ function EditorBody({ id, existing, initialType }: { id: string | undefined; exi
           )}
 
           <Field label="Date">
-            <input type="datetime-local" className={inputClass} value={date} onChange={(e) => setDate(e.target.value)} />
+            <DateField withTime value={date} onChange={(v) => v && setDate(v)} />
           </Field>
           {type !== 'transfer' && (
             <Field label={type === 'income' ? 'From' : 'Paid to'}>
