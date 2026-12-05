@@ -1,8 +1,8 @@
 import { clsx } from 'clsx'
 import { format } from 'date-fns'
-import { ChevronRight, CircleAlert, Plus, TriangleAlert } from 'lucide-react'
+import { CalendarRange, ChevronRight, CircleAlert, Plus, Repeat, TriangleAlert, X } from 'lucide-react'
 import { Link } from 'react-router'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useBudgets, useCategoryMap } from '@/db/hooks'
 import { saveBudget } from '@/db/repo'
 import { useSettings } from '@/db/settings'
@@ -11,17 +11,23 @@ import { formatMoney, parseAmount } from '@/domain/money'
 import type { Budget } from '@/domain/types'
 import { CategoryPicker } from '@/features/transactions/CategoryPicker'
 import { categoryFill } from '@/ui/categoryColors'
-import { BigAmount, Button, Empty, Field, IconButton, IconTile, inputClass, Screen } from '@/ui/primitives'
+import { BigAmount, Button, Field, IconButton, IconTile, inputClass, Screen } from '@/ui/primitives'
+import { splitTempBudgets } from '@/domain/tempBudgets'
 import { STATUS_LABEL } from './statusLabels'
-import { useBudgetProgress } from './useBudgetProgress'
+import { TempBudgetCard } from './TempBudgetCard'
+import { TempBudgetForm } from './TempBudgetForm'
+import { useBudgetProgress, useTempBudgetProgress } from './useBudgetProgress'
 
 export function BudgetsPage() {
   const { baseCurrency } = useSettings()
   const budgets = useBudgets()
   const categoryMap = useCategoryMap()
   const rows = useBudgetProgress()
-  const [adding, setAdding] = useState(false)
+  /** What the add flow shows: the kind chooser, or one of the two forms. */
+  const [adding, setAdding] = useState<'choose' | 'category' | 'temp'>()
   const [monthLabel] = useState(() => format(Date.now(), 'MMMM'))
+  const [now] = useState(() => Date.now())
+  const temp = splitTempBudgets(useTempBudgetProgress(), now, (p) => p.budget)
 
   const budgeted = useMemo(() => new Set(budgets.map((b) => b.categoryId)), [budgets])
   const monthly = rows.filter((p) => p.budget.period === 'monthly')
@@ -29,14 +35,23 @@ export function BudgetsPage() {
   const spent = monthly.reduce((s, p) => s + p.spent, 0)
   const over = rows.filter((p) => p.status === 'over').length
   const warning = rows.filter((p) => p.status === 'warning').length
+  const nothingYet = rows.length === 0 && temp.current.length === 0 && temp.finished.length === 0
+  const done = () => setAdding(undefined)
 
   return (
     <Screen
       title="Budgets"
       action={
-        <IconButton label="New budget" onClick={() => setAdding(true)}>
-          <Plus className="size-5" />
-        </IconButton>
+        adding ? (
+          <IconButton label="Cancel" onClick={done}>
+            <X className="size-5" />
+          </IconButton>
+        ) : nothingYet ? undefined : (
+          // With no budgets the chooser is already on screen, so there's nothing for + to open.
+          <IconButton label="New budget" onClick={() => setAdding('choose')}>
+            <Plus className="size-5" />
+          </IconButton>
+        )
       }
     >
       {monthly.length > 0 && (
@@ -58,31 +73,105 @@ export function BudgetsPage() {
         </section>
       )}
 
-      {adding && (
+      {(adding === 'choose' || (nothingYet && !adding)) && (
+        <KindChooser title={nothingYet ? 'Set your first budget' : 'New budget'} onPick={setAdding} className={monthly.length > 0 ? 'mt-4' : undefined} />
+      )}
+      {adding === 'category' && (
         <div className="mt-4">
-          <BudgetForm budgeted={budgeted} onDone={() => setAdding(false)} currency={baseCurrency} />
+          <BudgetForm budgeted={budgeted} onDone={done} currency={baseCurrency} />
+        </div>
+      )}
+      {adding === 'temp' && (
+        <div className="mt-4">
+          <TempBudgetForm currency={baseCurrency} onDone={done} />
         </div>
       )}
 
-      <div className="mt-4 space-y-3">
-        {rows.length === 0 && !adding && (
-          <Empty title="No budgets yet">
-            Set a monthly limit for a category to see how much is left. You'll get an alert at 80% and when you go over.
-            <Button variant="gain" className="mt-4 w-full" onClick={() => setAdding(true)}>New budget</Button>
-          </Empty>
-        )}
-        {rows.map((p) => (
-          <BudgetCard
-            key={p.budget.id}
-            progress={p}
-            name={categoryMap.get(p.budget.categoryId)?.name ?? 'Deleted category'}
-            fill={categoryFill(categoryMap.get(p.budget.categoryId))}
-            icon={categoryMap.get(p.budget.categoryId)?.icon}
-            currency={baseCurrency}
-          />
-        ))}
-      </div>
+      {rows.length > 0 && (
+        <Section title="By category">
+          {rows.map((p) => (
+            <BudgetCard
+              key={p.budget.id}
+              progress={p}
+              name={categoryMap.get(p.budget.categoryId)?.name ?? 'Deleted category'}
+              fill={categoryFill(categoryMap.get(p.budget.categoryId))}
+              icon={categoryMap.get(p.budget.categoryId)?.icon}
+              currency={baseCurrency}
+            />
+          ))}
+        </Section>
+      )}
+
+      {temp.current.length > 0 && (
+        <Section title="Temporary">
+          {temp.current.map((p) => (
+            <TempBudgetCard key={p.budget.id} progress={p} currency={baseCurrency} now={now} />
+          ))}
+        </Section>
+      )}
+
+      {temp.finished.length > 0 && (
+        <Section title="Finished" note="Temporary budgets that have ended. Kept as a record; they can't take new expenses.">
+          {temp.finished.map((p) => (
+            <TempBudgetCard key={p.budget.id} progress={p} currency={baseCurrency} now={now} />
+          ))}
+        </Section>
+      )}
     </Screen>
+  )
+}
+
+function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <section className="mt-7">
+      <h2 className="text-lg font-semibold">{title}</h2>
+      {note && <p className="mt-0.5 text-sm text-muted">{note}</p>}
+      <div className="mt-3 space-y-3">{children}</div>
+    </section>
+  )
+}
+
+const KINDS = [
+  {
+    kind: 'category',
+    title: 'Category budget',
+    body: 'A limit for one category that starts again every month or year, like Groceries.',
+    Icon: Repeat,
+    tile: 'bg-gain-soft',
+  },
+  {
+    kind: 'temp',
+    title: 'Temporary budget',
+    body: 'A limit for an occasion with a first and last day, like a trip or a party.',
+    Icon: CalendarRange,
+    tile: 'bg-accent-soft',
+  },
+] as const
+
+/** The two kinds of budget, side by side in meaning: green repeats, pink has dates. */
+function KindChooser({ title, onPick, className }: { title: string; onPick: (kind: 'category' | 'temp') => void; className?: string | undefined }) {
+  return (
+    <section className={clsx('rounded-card bg-surface p-2', className)} aria-labelledby="kind-title">
+      <h2 id="kind-title" className="px-3 pt-3 pb-1 text-lg font-semibold">{title}</h2>
+      <p className="px-3 pb-2 text-sm text-muted">You'll get an alert at 80% and when you go over.</p>
+      {KINDS.map(({ kind, title: label, body, Icon, tile }) => (
+        <button
+          key={kind}
+          type="button"
+          onClick={() => onPick(kind)}
+          className="flex w-full items-center gap-4 rounded-tile p-3 text-left active:bg-chip focus-visible:outline-2 focus-visible:outline-ink"
+        >
+          <span className={clsx('grid size-12 shrink-0 place-items-center rounded-tile text-ink', tile)}>
+            <Icon className="size-6" aria-hidden strokeWidth={2.25} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold">{label}</span>
+            <span className="block text-sm text-muted">{body}</span>
+          </span>
+          <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden />
+        </button>
+      ))}
+    </section>
   )
 }
 
@@ -135,6 +224,7 @@ function BudgetForm({ budgeted, onDone, currency }: { budgeted: ReadonlySet<stri
 
   return (
     <div className="space-y-4 rounded-card bg-surface p-5">
+      <h2 className="text-lg font-semibold">New category budget</h2>
       <CategoryPicker kind="expense" value={categoryId} onChange={setCategoryId} excludeIds={budgeted} onCard />
       <Field label={`Limit (${currency})`}>
         <input className={inputClass} inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="300.00" />

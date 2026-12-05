@@ -43,6 +43,7 @@ const transaction = z.object({
   source: z.enum(['manual', 'capture']),
   recurringId: z.string().optional(),
   loanId: z.string().optional(),
+  tempBudgetId: z.string().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
 })
@@ -54,6 +55,17 @@ const budget = z.object({
   period: z.enum(['monthly', 'yearly']),
   createdAt: z.number(),
 })
+
+const tempBudget = z
+  .object({
+    id,
+    name: z.string().min(1),
+    limit: minor.positive(),
+    startDate: z.number(),
+    endDate: z.number(),
+    createdAt: z.number(),
+  })
+  .refine((b) => b.endDate >= b.startDate, 'A temporary budget must end on or after its start')
 
 const schedule = z.object({
   id,
@@ -99,6 +111,7 @@ export const backupSchema = z.object({
     // Absent in backups made before schedules existed.
     recurring: z.array(schedule).default([]),
     loans: z.array(loan).default([]),
+    tempBudgets: z.array(tempBudget).default([]),
     settings: z.array(setting),
   }),
 })
@@ -107,13 +120,14 @@ export type Backup = z.infer<typeof backupSchema>
 
 /** Snapshot of everything except device-only settings (API key, alert state) and the capture inbox. */
 export async function createBackup(database: DimeBoxDB = db): Promise<Backup> {
-  const [accounts, categories, transactions, budgets, recurring, loans, settings] = await Promise.all([
+  const [accounts, categories, transactions, budgets, recurring, loans, tempBudgets, settings] = await Promise.all([
     database.accounts.toArray(),
     database.categories.toArray(),
     database.transactions.toArray(),
     database.budgets.toArray(),
     database.recurring.toArray(),
     database.loans.toArray(),
+    database.tempBudgets.toArray(),
     database.settings.toArray(),
   ])
   return {
@@ -127,6 +141,7 @@ export async function createBackup(database: DimeBoxDB = db): Promise<Backup> {
       budgets,
       recurring,
       loans,
+      tempBudgets,
       settings: settings.filter((s) => !DEVICE_ONLY_SETTING_KEYS.has(s.key)),
     },
   }
@@ -154,7 +169,7 @@ export async function restoreBackup(backup: Backup, database: DimeBoxDB = db): P
   const { data } = backup
   await database.transaction(
     'rw',
-    [database.accounts, database.categories, database.transactions, database.budgets, database.recurring, database.loans, database.settings],
+    [database.accounts, database.categories, database.transactions, database.budgets, database.recurring, database.loans, database.tempBudgets, database.settings],
     async () => {
       await Promise.all([
         database.accounts.clear(),
@@ -163,6 +178,7 @@ export async function restoreBackup(backup: Backup, database: DimeBoxDB = db): P
         database.budgets.clear(),
         database.recurring.clear(),
         database.loans.clear(),
+        database.tempBudgets.clear(),
       ])
       const settingKeys = (await database.settings.toCollection().primaryKeys()).filter(
         (k) => !DEVICE_ONLY_SETTING_KEYS.has(k),
@@ -174,6 +190,7 @@ export async function restoreBackup(backup: Backup, database: DimeBoxDB = db): P
       await database.budgets.bulkAdd(data.budgets)
       await database.recurring.bulkAdd(data.recurring)
       await database.loans.bulkAdd(data.loans)
+      await database.tempBudgets.bulkAdd(data.tempBudgets)
       await database.settings.bulkPut(data.settings.filter((s) => !DEVICE_ONLY_SETTING_KEYS.has(s.key)))
     },
   )

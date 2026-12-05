@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '@/db/db'
 import { budgetProgress, yearPeriod, type BudgetProgress } from '@/domain/ledger'
+import { tempBudgetProgress, type TempBudgetProgress } from '@/domain/tempBudgets'
 
 const EMPTY: BudgetProgress[] = []
 
@@ -19,4 +20,20 @@ export function useBudgetProgressOrLoading(): BudgetProgress[] | undefined {
 
 export function useBudgetProgress(): BudgetProgress[] {
   return useBudgetProgressOrLoading() ?? EMPTY
+}
+
+/** Progress of every temporary budget, finished ones included. `undefined` while loading. */
+export function useTempBudgetProgressOrLoading(): TempBudgetProgress[] | undefined {
+  return useLiveQuery(async () => {
+    const budgets = await db.tempBudgets.toArray()
+    if (budgets.length === 0) return []
+    const txs = await db.transactions.where('tempBudgetId').anyOf(budgets.map((b) => b.id)).toArray()
+    return budgets.map((b) => tempBudgetProgress(b, txs))
+  }, [])
+}
+
+const EMPTY_TEMP: TempBudgetProgress[] = []
+
+export function useTempBudgetProgress(): TempBudgetProgress[] {
+  return useTempBudgetProgressOrLoading() ?? EMPTY_TEMP
 }

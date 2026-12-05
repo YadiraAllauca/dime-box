@@ -52,6 +52,8 @@ export interface Transaction {
   recurringId?: string
   /** Loan it belongs to (lending, repayment or interest), see `Loan`. */
   loanId?: string
+  /** Temporary budget it counts toward; expenses only, see `TempBudget`. */
+  tempBudgetId?: string
   createdAt: number
   updatedAt: number
 }
@@ -103,6 +105,22 @@ export interface Recurring {
   endDate?: number
   /** How many occurrences have been created so far. */
   generated: number
+  createdAt: number
+}
+
+/**
+ * A one-off budget for an occasion (a trip, a party). Not tied to a category: it counts the
+ * expenses linked to it with `Transaction.tempBudgetId`. Read-only once it has ended, see `domain/tempBudgets.ts`.
+ */
+export interface TempBudget {
+  id: string
+  name: string
+  /** Limit for the whole range, minor units. */
+  limit: Minor
+  /** Epoch ms of the first day's start (00:00 local). */
+  startDate: number
+  /** Epoch ms of the last day's end (23:59:59.999 local). */
+  endDate: number
   createdAt: number
 }
 

@@ -1,6 +1,7 @@
 import { loanStatus, splitPayment } from '@/domain/loans'
 import { dueOccurrences } from '@/domain/recurring'
-import type { Account, Budget, CaptureItem, Category, Loan, Recurring, Transaction } from '@/domain/types'
+import { isFinished, linkProblem } from '@/domain/tempBudgets'
+import type { Account, Budget, CaptureItem, Category, Loan, Recurring, TempBudget, Transaction } from '@/domain/types'
 import { db } from './db'
 
 type NewTransaction = Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'>
@@ -9,16 +10,27 @@ export async function addTransaction(input: NewTransaction): Promise<string> {
   validateTransaction(input)
   const now = Date.now()
   const id = crypto.randomUUID()
-  await db.transactions.add({ ...input, id, createdAt: now, updatedAt: now })
+  await db.transactions.add(await withTempBudget({ ...input, id, createdAt: now, updatedAt: now }, undefined, now))
   return id
 }
 
+/** Pass `tempBudgetId: undefined` in `patch` to remove the link. */
 export async function updateTransaction(id: string, patch: Partial<NewTransaction>): Promise<void> {
   const current = await db.transactions.get(id)
   if (!current) throw new Error('Transaction not found')
-  const next = { ...current, ...patch, updatedAt: Date.now() }
+  const now = Date.now()
+  const next = { ...current, ...patch, updatedAt: now }
   validateTransaction(next)
-  await db.transactions.put(next)
+  await db.transactions.put(await withTempBudget(next, current.tempBudgetId, now))
+}
+
+/** Only expenses carry a temporary budget link, and only one `linkProblem` accepts. */
+async function withTempBudget(t: Transaction, previousId: string | undefined, now: number): Promise<Transaction> {
+  const { tempBudgetId, ...rest } = t
+  if (!tempBudgetId || t.type !== 'expense') return rest
+  const problem = linkProblem(t, await db.tempBudgets.get(tempBudgetId), previousId, now)
+  if (problem) throw new Error(problem)
+  return t
 }
 
 export async function deleteTransaction(id: string): Promise<void> {
@@ -318,6 +330,43 @@ export async function saveBudget(input: Omit<Budget, 'id' | 'createdAt'>): Promi
 
 export async function deleteBudget(id: string): Promise<void> {
   await db.budgets.delete(id)
+}
+
+export type TempBudgetInput = Pick<TempBudget, 'name' | 'limit' | 'startDate' | 'endDate'> & { id?: string }
+
+/** Create or edit a temporary budget. A finished one is read-only. */
+export async function saveTempBudget(input: TempBudgetInput, now: number = Date.now()): Promise<string> {
+  const name = input.name.trim()
+  if (!name) throw new Error('Enter a name.')
+  if (!Number.isSafeInteger(input.limit) || input.limit <= 0) throw new Error('Enter a limit above zero.')
+  if (input.endDate < input.startDate) throw new Error('The end date must be on or after the start date.')
+  return db.transaction('rw', [db.tempBudgets, db.transactions], async () => {
+    const existing = input.id ? await db.tempBudgets.get(input.id) : undefined
+    if (input.id && !existing) throw new Error('This budget was removed.')
+    if (existing && isFinished(existing, now)) throw new Error("This budget has finished and can't be changed.")
+    const id = existing?.id ?? crypto.randomUUID()
+    if (existing) {
+      const outside = (await db.transactions.where('tempBudgetId').equals(id).toArray()).filter((t) => t.date < input.startDate || t.date > input.endDate)
+      if (outside.length > 0) {
+        throw new Error(`${outside.length === 1 ? '1 expense' : `${outside.length} expenses`} in this budget would fall outside these dates. Move or unlink them first.`)
+      }
+    }
+    await db.tempBudgets.put({ id, name, limit: input.limit, startDate: input.startDate, endDate: input.endDate, createdAt: existing?.createdAt ?? now })
+    return id
+  })
+}
+
+/** Delete a temporary budget. Its expenses stay and only lose the link. */
+export async function deleteTempBudget(id: string): Promise<void> {
+  await db.transaction('rw', [db.tempBudgets, db.transactions], async () => {
+    await db.transactions
+      .where('tempBudgetId')
+      .equals(id)
+      .modify((t) => {
+        delete t.tempBudgetId
+      })
+    await db.tempBudgets.delete(id)
+  })
 }
 
 export async function addCapture(

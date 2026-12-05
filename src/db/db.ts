@@ -1,5 +1,5 @@
 import { Dexie, type EntityTable } from 'dexie'
-import type { Account, Budget, CaptureItem, Category, Loan, Recurring, SettingRow, Transaction } from '@/domain/types'
+import type { Account, Budget, CaptureItem, Category, Loan, Recurring, SettingRow, TempBudget, Transaction } from '@/domain/types'
 import { defaultCategories } from './seed'
 
 export class DimeBoxDB extends Dexie {
@@ -11,6 +11,7 @@ export class DimeBoxDB extends Dexie {
   settings!: EntityTable<SettingRow, 'key'>
   recurring!: EntityTable<Recurring, 'id'>
   loans!: EntityTable<Loan, 'id'>
+  tempBudgets!: EntityTable<TempBudget, 'id'>
 
   constructor(name = 'dime-box') {
     super(name)
@@ -33,6 +34,13 @@ export class DimeBoxDB extends Dexie {
       .stores({
         loans: 'id',
         transactions: 'id, date, type, accountId, toAccountId, categoryId, [type+date], loanId',
+      })
+      .upgrade(() => {})
+    // v4: temporary budgets, and an index to find the expenses linked to one. Existing rows need no change.
+    this.version(4)
+      .stores({
+        tempBudgets: 'id',
+        transactions: 'id, date, type, accountId, toAccountId, categoryId, [type+date], loanId, tempBudgetId',
       })
       .upgrade(() => {})
 

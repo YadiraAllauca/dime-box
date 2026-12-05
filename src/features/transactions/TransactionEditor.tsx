@@ -1,13 +1,14 @@
 import { format } from 'date-fns'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import { db } from '@/db/db'
 import { useAccounts } from '@/db/hooks'
 import { addTransaction, deleteTransaction, updateTransaction } from '@/db/repo'
 import { useSettings } from '@/db/settings'
 import { formatMoney } from '@/domain/money'
+import { canAssign, formatRange } from '@/domain/tempBudgets'
 import type { Transaction, TransactionType } from '@/domain/types'
 import { DateField } from '@/ui/DateField'
 import { Keypad } from '@/ui/Keypad'
@@ -51,9 +52,19 @@ function EditorBody({ id, existing, initialType }: { id: string | undefined; exi
   const [date, setDate] = useState(() => toLocalInput(existing?.date ?? Date.now()))
   const [payee, setPayee] = useState(existing?.payee ?? '')
   const [note, setNote] = useState(existing?.note ?? '')
+  const [tempBudgetId, setTempBudgetId] = useState(existing?.tempBudgetId)
   const [error, setError] = useState<string>()
 
   const account = accountId ?? oldestAccount(accounts)?.id
+  const tempBudgets = useLiveQuery(() => db.tempBudgets.toArray(), [])
+  const [openedAt] = useState(() => Date.now())
+  // Budgets this expense can go in: running and covering its date. Its current link always stays listed.
+  const budgetOptions = useMemo(() => {
+    const at = new Date(date).getTime()
+    return (tempBudgets ?? [])
+      .filter((b) => b.id === existing?.tempBudgetId || canAssign(b, at, openedAt))
+      .sort((a, b) => a.startDate - b.startDate)
+  }, [tempBudgets, date, existing?.tempBudgetId, openedAt])
 
   async function save() {
     setError(undefined)
@@ -65,6 +76,7 @@ function EditorBody({ id, existing, initialType }: { id: string | undefined; exi
       accountId: account,
       date: new Date(date).getTime(),
       ...(type === 'transfer' ? { toAccountId } : { categoryId }),
+      tempBudgetId: type === 'expense' ? tempBudgetId : undefined,
       ...(payee.trim() ? { payee: payee.trim() } : {}),
       ...(note.trim() ? { note: note.trim() } : {}),
     }
@@ -97,7 +109,7 @@ function EditorBody({ id, existing, initialType }: { id: string | undefined; exi
         ) : undefined
       }
     >
-      <Segmented label="Transaction type" value={type} options={TYPES} onChange={(t) => { setType(t); setCategoryId(undefined) }} />
+      <Segmented label="Transaction type" value={type} options={TYPES} onChange={(t) => { setType(t); setCategoryId(undefined); setTempBudgetId(undefined) }} />
 
       <button type="button" onClick={() => setStep('amount')} className="my-6 block w-full text-center" aria-label="Edit amount">
         <BigAmount minor={amount} currency={baseCurrency} className="text-[56px]" muted="text-muted/60" />
@@ -138,6 +150,17 @@ function EditorBody({ id, existing, initialType }: { id: string | undefined; exi
           <Field label="Date">
             <DateField withTime value={date} onChange={(v) => v && setDate(v)} />
           </Field>
+          {type === 'expense' && (budgetOptions.length > 0 || tempBudgetId) && (
+            <Field label="Temporary budget" hint="Optional. Only budgets running on this date are listed.">
+              <select className={inputClass} value={tempBudgetId ?? ''} onChange={(e) => setTempBudgetId(e.target.value || undefined)}>
+                <option value="">None</option>
+                {budgetOptions.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name} ({formatRange(b)})</option>
+                ))}
+                {tempBudgetId && !budgetOptions.some((b) => b.id === tempBudgetId) && <option value={tempBudgetId}>Removed budget</option>}
+              </select>
+            </Field>
+          )}
           {type !== 'transfer' && (
             <Field label={type === 'income' ? 'From' : 'Paid to'}>
               <input className={inputClass} value={payee} onChange={(e) => setPayee(e.target.value)} placeholder="Optional" />

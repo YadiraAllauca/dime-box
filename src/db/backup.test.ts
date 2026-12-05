@@ -81,6 +81,22 @@ describe('backup round-trip', () => {
     expect(parseBackup(JSON.stringify({ ...backup, data: oldData })).data.loans).toEqual([])
   })
 
+  it('carries temporary budgets and expense links, and accepts backups made before they existed', async () => {
+    const account = (await source.accounts.toArray())[0]!
+    await source.tempBudgets.add({ id: 'trip', name: 'Trip', limit: 30_000, startDate: 1, endDate: 9, createdAt: 0 })
+    await source.transactions.add({ id: 'e', type: 'expense', amount: 4_000, accountId: account.id, categoryId: 'c', date: 5, source: 'manual', tempBudgetId: 'trip', createdAt: 0, updatedAt: 0 })
+
+    const backup = await createBackup(source)
+    await restoreBackup(parseBackup(JSON.stringify(backup)), target)
+    expect(await target.tempBudgets.toArray()).toEqual([expect.objectContaining({ id: 'trip', name: 'Trip', limit: 30_000 })])
+    expect(await target.transactions.get('e')).toMatchObject({ tempBudgetId: 'trip' })
+
+    const { tempBudgets: _dropped, ...oldData } = backup.data
+    expect(parseBackup(JSON.stringify({ ...backup, data: oldData })).data.tempBudgets).toEqual([])
+    const reversed = { ...backup.data, tempBudgets: [{ id: 'x', name: 'X', limit: 1, startDate: 9, endDate: 1, createdAt: 0 }] }
+    expect(() => parseBackup(JSON.stringify({ ...backup, data: reversed }))).toThrow('valid Dime Box backup')
+  })
+
   it('rejects files that are not backups', () => {
     expect(() => parseBackup('{"hello":1}')).toThrow(/not a valid Dime Box backup/)
     expect(() => parseBackup('nope')).toThrow(/not valid JSON/)

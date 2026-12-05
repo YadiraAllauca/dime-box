@@ -141,8 +141,13 @@ export function budgetProgress(budget: Budget, txs: readonly Transaction[], now:
     spent,
     remaining: budget.limit - spent,
     ratio,
-    status: ratio > 1 ? 'over' : ratio >= 0.8 ? 'warning' : 'ok',
+    status: budgetStatus(ratio),
   }
+}
+
+/** `ok` below 80% of the limit, `warning` from 80% to 100%, `over` above 100%. */
+export function budgetStatus(ratio: number): BudgetProgress['status'] {
+  return ratio > 1 ? 'over' : ratio >= 0.8 ? 'warning' : 'ok'
 }
 
 export interface MonthBucket extends Totals {

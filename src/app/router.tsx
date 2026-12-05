@@ -16,6 +16,7 @@ import { ImportCsvPage } from '@/features/import/ImportCsvPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import { AccountDetailPage } from '@/features/accounts/AccountDetailPage'
 import { BudgetDetailPage } from '@/features/budgets/BudgetDetailPage'
+import { TempBudgetDetailPage } from '@/features/budgets/TempBudgetDetailPage'
 import { TransactionEditor } from '@/features/transactions/TransactionEditor'
 import { Layout } from './Layout'
 
@@ -34,6 +35,7 @@ export const router = createBrowserRouter([
       { path: 'accounts/:id/edit', element: <AccountForm /> },
       { path: 'budgets', element: <BudgetsPage /> },
       { path: 'budgets/:id', element: <BudgetDetailPage /> },
+      { path: 'budgets/temp/:id', element: <TempBudgetDetailPage /> },
       { path: 'categories', element: <CategoriesPage /> },
       { path: 'capture', element: <CapturePage /> },
       { path: 'capture/share', element: <ShareTargetPage /> },

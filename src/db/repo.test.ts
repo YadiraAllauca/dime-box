@@ -2,7 +2,7 @@ import type { Transaction } from '@/domain/types'
 import { db } from './db'
 import { balances, splitBalances, totals } from '@/domain/ledger'
 import { loanStatus } from '@/domain/loans'
-import { addLoan, addLoanPayment, closeLoan, deleteAccount, deleteLoan, deleteRecurring, runRecurring, saveAccount, saveRecurring, updateLoan } from './repo'
+import { addLoan, addLoanPayment, addTransaction, closeLoan, deleteAccount, deleteLoan, deleteRecurring, deleteTempBudget, runRecurring, saveAccount, saveRecurring, saveTempBudget, updateLoan, updateTransaction } from './repo'
 import { getSettings, setSetting } from './settings'
 
 const tx = (p: Partial<Transaction> & Pick<Transaction, 'id' | 'type' | 'accountId'>): Transaction => ({
@@ -216,5 +216,61 @@ describe('loans', () => {
     expect(await db.loans.count()).toBe(0)
     expect(await db.transactions.count()).toBe(0)
     await expect(deleteAccount(cash, { kind: 'delete' })).rejects.toThrow('Keep at least one account')
+  })
+})
+
+describe('temporary budgets', () => {
+  const day = (d: number) => new Date(2026, 0, d, 12).getTime()
+  const range = { startDate: new Date(2026, 0, 10).getTime(), endDate: new Date(2026, 0, 15, 23, 59, 59, 999).getTime() }
+  const expense = (cash: string, date: number, tempBudgetId?: string) =>
+    ({ type: 'expense' as const, amount: 1_000, accountId: cash, categoryId: 'c', date, source: 'manual' as const, ...(tempBudgetId ? { tempBudgetId } : {}) })
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(day(12))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('links expenses in range and refuses dates outside it or on income', async () => {
+    const { cash } = await setup()
+    const trip = await saveTempBudget({ name: ' Trip ', limit: 30_000, ...range })
+    expect((await db.tempBudgets.get(trip))?.name).toBe('Trip')
+    const id = await addTransaction(expense(cash, day(11), trip))
+    expect((await db.transactions.get(id))?.tempBudgetId).toBe(trip)
+    await expect(addTransaction(expense(cash, day(20), trip))).rejects.toThrow(/outside the Trip budget/)
+    await expect(updateTransaction(id, { date: day(20) })).rejects.toThrow(/outside/)
+    await updateTransaction(id, { tempBudgetId: undefined })
+    expect(await db.transactions.get(id)).not.toHaveProperty('tempBudgetId')
+    const income = await addTransaction({ ...expense(cash, day(11), trip), type: 'income' })
+    expect(await db.transactions.get(income)).not.toHaveProperty('tempBudgetId')
+  })
+
+  it('keeps a finished budget read-only but lets old expenses keep their link', async () => {
+    const { cash } = await setup()
+    const trip = await saveTempBudget({ name: 'Trip', limit: 30_000, ...range })
+    const id = await addTransaction(expense(cash, day(11), trip))
+    vi.setSystemTime(day(20))
+    await expect(saveTempBudget({ id: trip, name: 'Trip 2', limit: 30_000, ...range })).rejects.toThrow(/finished/)
+    await expect(addTransaction(expense(cash, day(12), trip))).rejects.toThrow(/finished/)
+    await updateTransaction(id, { note: 'hotel' })
+    expect(await db.transactions.get(id)).toMatchObject({ tempBudgetId: trip, note: 'hotel' })
+  })
+
+  it('refuses new dates that would leave linked expenses outside', async () => {
+    const { cash } = await setup()
+    const trip = await saveTempBudget({ name: 'Trip', limit: 30_000, ...range })
+    await addTransaction(expense(cash, day(10), trip))
+    await expect(saveTempBudget({ id: trip, name: 'Trip', limit: 30_000, ...range, startDate: day(11) })).rejects.toThrow(/1 expense/)
+  })
+
+  it('deleting keeps the expenses and removes their link', async () => {
+    const { cash } = await setup()
+    const trip = await saveTempBudget({ name: 'Trip', limit: 30_000, ...range })
+    const id = await addTransaction(expense(cash, day(11), trip))
+    await deleteTempBudget(trip)
+    expect(await db.tempBudgets.get(trip)).toBeUndefined()
+    expect(await db.transactions.get(id)).not.toHaveProperty('tempBudgetId')
   })
 })
