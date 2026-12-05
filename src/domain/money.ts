@@ -17,6 +17,13 @@ export function parseAmount(input: string): Minor | null {
   return negative ? -value : value
 }
 
+/** Minor units as text for an amount input, with integer math only: 123456 → "1234.56", 0 or undefined → "". */
+export function amountInput(minor: Minor | undefined): string {
+  if (!minor) return ''
+  const abs = Math.abs(minor)
+  return `${minor < 0 ? '-' : ''}${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, '0')}`
+}
+
 export function toMinor(major: number): Minor {
   return Math.round(major * 100)
 }

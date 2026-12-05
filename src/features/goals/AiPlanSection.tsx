@@ -91,14 +91,12 @@ export function AiPlanSection({ picture, forecasts }: { picture: MonthlyPicture;
   const chosenCount = plan ? plan.budgets.filter((b) => !unselected.has(b.categoryId)).length : 0
 
   return (
-    <section className="mt-7" aria-labelledby="plan-heading">
+    <div>
       <div className="rounded-card bg-ink p-5 text-white">
-        <h2 id="plan-heading" className="flex items-center gap-2 text-lg font-semibold">
+        <p className="flex items-center gap-2 font-semibold">
           <Sparkles className="size-5 text-accent" aria-hidden /> Plan next month with Claude
-        </h2>
-        <p className="mt-1 text-sm text-white/70">
-          Claude reads your monthly averages, debts and goals, and proposes a limit for each category so the money reaches your goals sooner. You choose what to apply.
         </p>
+        <p className="mt-1 text-sm text-white/70">It reads your averages, debts and goals and proposes a limit for each category.</p>
         <Button variant="accent" className="mt-4 w-full" disabled={busy || picture.months === 0} onClick={ask}>
           {busy ? <><Loader2 className="size-5 animate-spin" /> Reading your numbers…</> : plan ? 'Make a new plan' : 'Make my plan'}
         </Button>
@@ -207,6 +205,6 @@ export function AiPlanSection({ picture, forecasts }: { picture: MonthlyPicture;
           <p className="text-center text-xs text-muted">Made on {format(plan.createdAt, 'd MMM yyyy')}.</p>
         </div>
       )}
-    </section>
+    </div>
   )
 }

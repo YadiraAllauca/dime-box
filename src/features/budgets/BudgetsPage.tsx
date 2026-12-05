@@ -11,8 +11,12 @@ import { formatMoney, parseAmount } from '@/domain/money'
 import type { Budget } from '@/domain/types'
 import { CategoryPicker } from '@/features/transactions/CategoryPicker'
 import { categoryFill } from '@/ui/categoryColors'
-import { BigAmount, Button, Field, IconButton, IconTile, inputClass, Screen, Segmented } from '@/ui/primitives'
+import { BigAmount, IconButton, IconTile, Screen, Segmented } from '@/ui/primitives'
 import { PlanView } from '@/features/goals/PlanPage'
+import { StartCard } from '@/ui/StartCard'
+import { AmountField, FormActions, FormCard, FormError, FormGroup, FormSummary } from '@/ui/form'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db } from '@/db/db'
 import { splitTempBudgets } from '@/domain/tempBudgets'
 import { STATUS_LABEL } from './statusLabels'
 import { TempBudgetCard } from './TempBudgetCard'
@@ -21,12 +25,12 @@ import { useBudgetProgress, useTempBudgetProgress } from './useBudgetProgress'
 
 const VIEWS = [
   { value: 'budgets', label: 'Budgets' },
-  { value: 'plan', label: 'Goals & plan' },
+  { value: 'plan', label: 'Goals' },
 ] as const
 
 type AddFlow = 'choose' | 'category' | 'temp' | undefined
 
-/** The Budgets tab: spending limits, and the goals and plan view next to them. */
+/** The Plan tab: spending limits (Budgets) and savings goals with Claude's plan (Goals). */
 export function BudgetsPage() {
   const [params, setParams] = useSearchParams()
   const view = params.get('view') === 'plan' ? 'plan' : 'budgets'
@@ -35,35 +39,41 @@ export function BudgetsPage() {
   const categoryCount = useBudgetProgress().length
   const tempCount = useTempBudgetProgress().length
   const hasBudgets = categoryCount > 0 || tempCount > 0
+  const [addingGoal, setAddingGoal] = useState(false)
+  const goalCount = useLiveQuery(() => db.goals.count(), []) ?? 0
 
+  // One rule for both views: + adds what you're looking at, and turns into × while the form is open.
+  // With nothing yet the start card is already on screen, so there's nothing for + to open.
+  const isAdding = view === 'budgets' ? Boolean(adding) : addingGoal
+  const hasItems = view === 'budgets' ? hasBudgets : goalCount > 0
   let action
-  if (view === 'budgets' && adding) {
+  if (isAdding) {
     action = (
-      <IconButton label="Cancel" onClick={() => setAdding(undefined)}>
+      <IconButton label="Cancel" onClick={() => (view === 'budgets' ? setAdding(undefined) : setAddingGoal(false))}>
         <X className="size-5" />
       </IconButton>
     )
-  } else if (view === 'budgets' && hasBudgets) {
-    // With no budgets the chooser is already on screen, so there's nothing for + to open.
+  } else if (hasItems) {
     action = (
-      <IconButton label="New budget" onClick={() => setAdding('choose')}>
+      <IconButton label={view === 'budgets' ? 'New budget' : 'New goal'} onClick={() => (view === 'budgets' ? setAdding('choose') : setAddingGoal(true))}>
         <Plus className="size-5" />
       </IconButton>
     )
   }
 
   return (
-    <Screen title="Budgets" action={action}>
+    <Screen title="Plan" action={action}>
       <Segmented
-        label="Budgets view"
+        label="Plan view"
         value={view}
         options={VIEWS}
         onChange={(v) => {
           setAdding(undefined)
+          setAddingGoal(false)
           setParams(v === 'plan' ? { view: 'plan' } : {}, { replace: true })
         }}
       />
-      <div className="mt-5">{view === 'plan' ? <PlanView /> : <BudgetsView adding={adding} setAdding={setAdding} />}</div>
+      <div className="mt-5">{view === 'plan' ? <PlanView adding={addingGoal} setAdding={setAddingGoal} /> : <BudgetsView adding={adding} setAdding={setAdding} />}</div>
     </Screen>
   )
 }
@@ -90,6 +100,22 @@ function BudgetsView({ adding, setAdding }: { adding: AddFlow; setAdding: (v: Ad
 
   return (
     <>
+      {(adding === 'choose' || (nothingYet && !adding)) && (
+        <div className="mb-4">
+          <KindChooser title={nothingYet ? 'Set your first budget' : 'New budget'} onPick={setAdding} />
+        </div>
+      )}
+      {adding === 'category' && (
+        <div className="mb-4">
+          <BudgetForm budgeted={budgeted} onDone={done} currency={baseCurrency} />
+        </div>
+      )}
+      {adding === 'temp' && (
+        <div className="mb-4">
+          <TempBudgetForm currency={baseCurrency} onDone={done} />
+        </div>
+      )}
+
       {showSummary && (
         <section className="mb-4 rounded-card bg-accent-soft p-5" aria-label="This month">
           <p className="text-sm text-ink/70">{monthLabel} budgets</p>
@@ -107,20 +133,6 @@ function BudgetsView({ adding, setAdding }: { adding: AddFlow; setAdding: (v: Ad
             </p>
           )}
         </section>
-      )}
-
-      {(adding === 'choose' || (nothingYet && !adding)) && (
-        <KindChooser title={nothingYet ? 'Set your first budget' : 'New budget'} onPick={setAdding} />
-      )}
-      {adding === 'category' && (
-        <div>
-          <BudgetForm budgeted={budgeted} onDone={done} currency={baseCurrency} />
-        </div>
-      )}
-      {adding === 'temp' && (
-        <div>
-          <TempBudgetForm currency={baseCurrency} onDone={done} />
-        </div>
       )}
 
       {rows.length > 0 && (
@@ -185,29 +197,13 @@ const KINDS = [
 ] as const
 
 /** The two kinds of budget, side by side in meaning: green repeats, pink has dates. */
-function KindChooser({ title, onPick, className }: { title: string; onPick: (kind: 'category' | 'temp') => void; className?: string | undefined }) {
+function KindChooser({ title, onPick }: { title: string; onPick: (kind: 'category' | 'temp') => void }) {
   return (
-    <section className={clsx('rounded-card bg-surface p-2', className)} aria-labelledby="kind-title">
-      <h2 id="kind-title" className="px-3 pt-3 pb-1 text-lg font-semibold">{title}</h2>
-      <p className="px-3 pb-2 text-sm text-muted">You'll get an alert at 80% and when you go over.</p>
-      {KINDS.map(({ kind, title: label, body, Icon, tile }) => (
-        <button
-          key={kind}
-          type="button"
-          onClick={() => onPick(kind)}
-          className="flex w-full items-center gap-4 rounded-tile p-3 text-left active:bg-chip focus-visible:outline-2 focus-visible:outline-ink"
-        >
-          <span className={clsx('grid size-12 shrink-0 place-items-center rounded-tile text-ink', tile)}>
-            <Icon className="size-6" aria-hidden strokeWidth={2.25} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block font-semibold">{label}</span>
-            <span className="block text-sm text-muted">{body}</span>
-          </span>
-          <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden />
-        </button>
-      ))}
-    </section>
+    <StartCard
+      title={title}
+      note="You'll get an alert at 80% and when you go over."
+      options={KINDS.map(({ kind, title: label, body, Icon, tile }) => ({ key: kind, title: label, body, Icon, tile, onClick: () => onPick(kind) }))}
+    />
   )
 }
 
@@ -244,38 +240,38 @@ function BudgetCard({ progress: p, name, fill, icon, currency }: { progress: Bud
   )
 }
 
+const PERIODS = [
+  { value: 'monthly', label: 'Every month' },
+  { value: 'yearly', label: 'Every year' },
+] as const
+
 function BudgetForm({ budgeted, onDone, currency }: { budgeted: ReadonlySet<string>; onDone: () => void; currency: string }) {
   const [categoryId, setCategoryId] = useState<string>()
   const [limit, setLimit] = useState('')
   const [period, setPeriod] = useState<Budget['period']>('monthly')
   const [error, setError] = useState<string>()
+  const value = parseAmount(limit) ?? 0
 
   async function submit() {
-    const value = parseAmount(limit)
-    if (!categoryId) return setError('Pick a category.')
-    if (!value || value <= 0) return setError('Enter a limit above zero.')
-    await saveBudget({ categoryId, limit: value, period })
-    onDone()
+    if (!categoryId) return
+    try {
+      await saveBudget({ categoryId, limit: value, period })
+      onDone()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
   }
 
   return (
-    <div className="space-y-4 rounded-card bg-surface p-5">
-      <h2 className="text-lg font-semibold">New category budget</h2>
+    <FormCard title="New category budget">
+      <AmountField label="You can spend" value={limit} onChange={setLimit} currency={currency} />
       <CategoryPicker kind="expense" value={categoryId} onChange={setCategoryId} excludeIds={budgeted} onCard />
-      <Field label={`Limit (${currency})`}>
-        <input className={inputClass} inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="300.00" />
-      </Field>
-      <Field label="Period">
-        <select className={inputClass} value={period} onChange={(e) => setPeriod(e.target.value as Budget['period'])}>
-          <option value="monthly">Monthly</option>
-          <option value="yearly">Yearly</option>
-        </select>
-      </Field>
-      {error && <p role="alert" className="text-sm font-medium text-loss">{error}</p>}
-      <div className="grid grid-cols-2 gap-2">
-        <Button variant="ghost" onClick={onDone}>Cancel</Button>
-        <Button variant="ink" onClick={submit}>Save budget</Button>
-      </div>
-    </div>
+      <FormGroup title="Starts again">
+        <Segmented label="Starts again" value={period} options={PERIODS} onChange={setPeriod} />
+        {value > 0 && <FormSummary>You'll get an alert at {formatMoney(Math.round(value * 0.8), currency)} (80%) and when you go over.</FormSummary>}
+      </FormGroup>
+      <FormError message={error} />
+      <FormActions onCancel={onDone} submitLabel="Add budget" onSubmit={submit} ready={Boolean(categoryId) && value > 0} />
+    </FormCard>
   )
 }

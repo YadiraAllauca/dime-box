@@ -1,13 +1,15 @@
 import { clsx } from 'clsx'
 import { formatMoney } from '@/domain/money'
 import type { MonthBucket } from '@/domain/ledger'
+import { chartTop } from '@/domain/chartScale'
 
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
 
 /**
- * Twelve-month bar chart: the selected month is lilac-striped with its value
- * labelled in ink above it; other months are striped. Tapping a bar opens that
- * month. A visually hidden table carries the same numbers for screen readers.
+ * Twelve-month bar chart. The selected month is solid with its value above it; the others
+ * are striped. When one month dwarfs the rest the scale is capped and that bar is drawn cut,
+ * with its value on top. Tapping a bar opens that month. A visually hidden table carries
+ * the same numbers for screen readers.
  */
 export function MonthBars({
   series,
@@ -23,11 +25,11 @@ export function MonthBars({
   onSelect: (monthIndex: number) => void
 }) {
   const values = series.map((b) => b[flow])
-  const max = Math.max(...values, 1)
+  const { top: max } = chartTop(values)
   const ticks = [max, max / 2, 0]
 
   return (
-    <figure className="mt-4">
+    <figure className="mt-6">
       <div className="flex gap-2">
         <div className="flex h-52 flex-col justify-between pb-6 text-right text-xs text-muted tabular-nums" aria-hidden>
           {ticks.map((t) => (
@@ -43,6 +45,8 @@ export function MonthBars({
           {series.map((b, i) => {
             const v = values[i]!
             const isSel = i === selected
+            const cut = v > max
+            const solid = flow === 'income' ? 'bg-gain' : 'bg-accent-ink'
             return (
               <button
                 key={b.key}
@@ -54,12 +58,20 @@ export function MonthBars({
               >
                 <span className="flex w-full flex-1 items-end">
                   <span
-                    className={clsx('relative w-full rounded-full', isSel ? (flow === 'income' ? 'stripes-gain' : 'stripes-accent') : 'stripes')}
-                    style={{ height: `${v > 0 ? Math.max(4, (v / max) * 100) : 0}%` }}
+                    className={clsx('relative w-full rounded-full', isSel ? solid : 'stripes', cut && 'rounded-t-none')}
+                    style={{ height: `${v > 0 ? Math.min(100, Math.max(4, (v / max) * 100)) : 0}%` }}
                   >
-                    {isSel && v > 0 && (
-                      <span className={clsx('absolute bottom-full z-10 mb-1 rounded-md', i < 2 ? 'left-0' : i > 9 ? 'right-0' : 'left-1/2 -translate-x-1/2', 'rounded-full px-2', flow === 'income' ? 'bg-gain-soft' : 'bg-accent', 'px-2 py-0.5 text-[11px] font-bold whitespace-nowrap tabular-nums')}>
-                        {formatMoney(v, currency)}
+                    {/* A cut bar: a paper-coloured notch near the top says "taller than shown". */}
+                    {cut && <span className="absolute inset-x-0 top-2 h-1.5 -skew-y-12 bg-surface" aria-hidden />}
+                    {(isSel || cut) && v > 0 && (
+                      <span
+                        className={clsx(
+                          'absolute bottom-full z-10 mb-1 rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap tabular-nums',
+                          i < 2 ? 'left-0' : i > 9 ? 'right-0' : 'left-1/2 -translate-x-1/2',
+                          isSel ? 'bg-ink text-white' : 'bg-chip text-ink',
+                        )}
+                      >
+                        {isSel ? formatMoney(v, currency) : compact.format(v / 100)}
                       </span>
                     )}
                   </span>

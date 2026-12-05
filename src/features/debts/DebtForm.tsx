@@ -1,26 +1,28 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { format } from 'date-fns'
 import { useState } from 'react'
 import { db } from '@/db/db'
 import { useAccounts } from '@/db/hooks'
 import { saveDebt } from '@/db/repo'
 import { oldestAccount } from '@/domain/accounts'
-import { parseAmount } from '@/domain/money'
+import { debtProjection } from '@/domain/debts'
+import { amountInput, formatMoney, parseAmount } from '@/domain/money'
 import type { Debt } from '@/domain/types'
 import { DateField } from '@/ui/DateField'
 import { fromDateInput, toDateInput } from '@/ui/dateInput'
-import { Button, Field, inputClass } from '@/ui/primitives'
+import { Field, inputClass } from '@/ui/primitives'
+import { AmountField, FormActions, FormCard, FormError, FormGroup, FormSummary } from '@/ui/form'
+import { DayPicker } from './DayPicker'
 
-const DAYS = Array.from({ length: 28 }, (_, i) => i + 1)
-const amountText = (minor: number | undefined) => (minor ? (minor / 100).toFixed(2) : '')
 
 /** Create or edit a debt, including its optional automatic monthly payment. */
 export function DebtForm({ debt, currency, onDone, onRemove }: { debt?: Debt; currency: string; onDone: (id?: string) => void; onRemove?: () => void }) {
   const accounts = useAccounts()
   const schedule = useLiveQuery(() => (debt ? db.recurring.filter((r) => r.debtId === debt.id).first() : undefined), [debt?.id])
   const [lender, setLender] = useState(debt?.lender ?? '')
-  const [balance, setBalance] = useState(amountText(debt?.balance))
+  const [balance, setBalance] = useState(amountInput(debt?.balance))
   const [since, setSince] = useState(() => toDateInput(debt?.startDate ?? Date.now()))
-  const [installment, setInstallment] = useState(amountText(debt?.installment))
+  const [installment, setInstallment] = useState(amountInput(debt?.installment))
   const [day, setDay] = useState(debt?.paymentDay ? String(debt.paymentDay) : '')
   const [rate, setRate] = useState(debt?.rateBps ? String(debt.rateBps / 100) : '')
   const [note, setNote] = useState(debt?.note ?? '')
@@ -31,6 +33,25 @@ export function DebtForm({ debt, currency, onDone, onRemove }: { debt?: Debt; cu
 
   const autoOn = auto ?? Boolean(schedule)
   const account = autoAccount ?? schedule?.accountId ?? oldestAccount(accounts)?.id
+  const [now] = useState(() => Date.now())
+
+  const owedNow = parseAmount(balance) ?? 0
+  const payNow = parseAmount(installment) ?? 0
+  const bpsNow = parseAmount(rate) ?? 0
+  const ready = lender.trim() !== '' && owedNow > 0
+
+  // One plain sentence with where these terms lead. Only for new debts: an existing one
+  // has payments already, and its detail page shows the real projection.
+  let preview: { text: string; bad?: boolean } | undefined
+  if (!debt && owedNow > 0 && payNow > 0) {
+    const p = debtProjection(owedNow, { installment: payNow, rateBps: bpsNow || undefined, paymentDay: day ? Number(day) : undefined }, now)
+    if (p.kind === 'ends') {
+      const extra = p.interest > 0 ? `, ${formatMoney(p.interest, currency)} of it interest` : ''
+      preview = { text: `Paid off in ${format(p.payoffDate, 'MMMM yyyy')}, after ${p.payments === 1 ? '1 payment' : `${p.payments} payments`}${extra}.` }
+    } else if (p.kind === 'never') {
+      preview = { text: `${formatMoney(payNow, currency)} doesn't cover the ${formatMoney(p.monthlyInterest, currency)} of monthly interest, so this never ends.`, bad: true }
+    }
+  }
 
   async function submit() {
     setError(undefined)
@@ -60,63 +81,64 @@ export function DebtForm({ debt, currency, onDone, onRemove }: { debt?: Debt; cu
   }
 
   return (
-    <div className="space-y-4 rounded-card bg-surface p-5">
-      {!debt && <h2 className="text-lg font-semibold">New debt</h2>}
-      <Field label="Who you owe">
-        <input className={inputClass} value={lender} onChange={(e) => setLender(e.target.value)} placeholder="Bank, cooperative, a person…" />
-      </Field>
+    <FormCard>
+      <AmountField label={debt ? 'Owed when you added it' : 'You owe'} value={balance} onChange={setBalance} currency={currency} />
+
       <div className="grid grid-cols-2 gap-3">
-        <Field label={`Owed (${currency})`}>
-          <input className={inputClass} inputMode="decimal" value={balance} onChange={(e) => setBalance(e.target.value)} placeholder="12,000.00" />
+        <Field label="To">
+          <input className={inputClass} value={lender} onChange={(e) => setLender(e.target.value)} placeholder="Bank, a person…" autoComplete="off" />
         </Field>
         <Field label="As of">
           <DateField value={since} onChange={(v) => v && setSince(v)} />
         </Field>
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Monthly payment">
-          <input className={inputClass} inputMode="decimal" value={installment} onChange={(e) => setInstallment(e.target.value)} placeholder="Optional" />
-        </Field>
-        <Field label="Payment day">
-          <select className={inputClass} value={day} onChange={(e) => setDay(e.target.value)}>
-            <option value="">None</option>
-            {DAYS.map((d) => (
-              <option key={d} value={d}>Day {d}</option>
-            ))}
-          </select>
-        </Field>
-      </div>
-      <Field label="Interest (% a year)" hint="Leave empty if there is none. Each payment first covers that month's interest.">
-        <input className={inputClass} inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="Optional, e.g. 12" />
-      </Field>
-      <Field label="Note">
-        <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
-      </Field>
 
-      <div className="rounded-tile bg-chip p-4">
-        <div className="flex items-start gap-3">
-          <input id="debt-auto" type="checkbox" className="mt-1 size-5 accent-ink" checked={autoOn} onChange={(e) => setAuto(e.target.checked)} aria-describedby="debt-auto-hint" />
+      <FormGroup title="Paying it back">
+        <div className="relative grid grid-cols-2 gap-3">
+          <Field label="Each month">
+            <input className={inputClass} inputMode="decimal" value={installment} onChange={(e) => setInstallment(e.target.value)} placeholder="450.00" />
+          </Field>
           <div>
-            <label htmlFor="debt-auto" className="block font-semibold">Record the payment every month</label>
-            <p id="debt-auto-hint" className="text-sm text-muted">On the payment day, as an expense in "Debt payments". Stops when the debt is paid off.</p>
+            <label htmlFor="debt-day" className="mb-1.5 block text-sm font-medium text-muted">On</label>
+            <DayPicker id="debt-day" value={day} onChange={setDay} />
           </div>
+        </div>
+        <Field label="Interest, % a year (optional)">
+          <input className={inputClass} inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="No interest" />
+        </Field>
+
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <label htmlFor="debt-auto" className="block font-medium">Record it every month</label>
+            <p id="debt-auto-hint" className="text-xs text-muted">As an expense on the payment day</p>
+          </div>
+          <input id="debt-auto" type="checkbox" className="size-5 shrink-0 accent-ink" checked={autoOn} onChange={(e) => setAuto(e.target.checked)} aria-describedby="debt-auto-hint" />
         </div>
         {autoOn && (
           <Field label="Paid from">
-            <select className={`${inputClass} mt-3`} value={account ?? ''} onChange={(e) => setAutoAccount(e.target.value)}>
+            <select className={inputClass} value={account ?? ''} onChange={(e) => setAutoAccount(e.target.value)}>
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>{a.name}</option>
               ))}
             </select>
           </Field>
         )}
-      </div>
 
-      {error && <p role="alert" className="text-sm font-medium text-loss">{error}</p>}
-      <div className="grid grid-cols-2 gap-2">
-        <Button variant="ghost" onClick={onRemove ?? (() => onDone())}>{onRemove ? 'Remove' : 'Cancel'}</Button>
-        <Button variant="ink" onClick={submit}>Save debt</Button>
-      </div>
-    </div>
+        {preview && <FormSummary tone={preview.bad ? 'loss' : 'accent'}>{preview.text}</FormSummary>}
+      </FormGroup>
+
+      <Field label="Note (optional)">
+        <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Loan number, what it was for" />
+      </Field>
+
+      <FormError message={error} />
+      <FormActions
+        onCancel={onRemove ?? (() => onDone())}
+        cancelLabel={onRemove ? 'Remove' : 'Cancel'}
+        submitLabel={debt ? 'Save' : 'Add debt'}
+        onSubmit={submit}
+        ready={ready}
+      />
+    </FormCard>
   )
 }

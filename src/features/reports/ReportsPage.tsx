@@ -1,12 +1,13 @@
+import { clsx } from 'clsx'
 import { addMonths, addYears, format } from 'date-fns'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useCategoryMap, useTransactions } from '@/db/hooks'
 import { useSettings } from '@/db/settings'
 import { monthlySeries, monthPeriod, spentByCategory, totals, yearPeriod } from '@/domain/ledger'
 import { formatMoney } from '@/domain/money'
 import { categoryFill } from '@/ui/categoryColors'
-import { IconButton, IconTile, Screen, Segmented } from '@/ui/primitives'
+import { IconButton, IconTile, Screen } from '@/ui/primitives'
 import { MonthBars } from './MonthBars'
 
 type Scope = 'month' | 'year'
@@ -54,23 +55,28 @@ export function ReportsPage() {
         <IconButton label="Next period" onClick={() => step(1)}><ChevronRight className="size-5" /></IconButton>
       </div>
 
-      <p className="mt-6 text-[15px] text-muted">{scope === 'month' ? format(cursor, 'MMMM yyyy') : format(cursor, 'yyyy')}</p>
-      <div className="mt-1 grid grid-cols-3 gap-2">
-        <Stat label="Income" value={formatMoney(sum.income, currency)} />
-        <Stat label="Expenses" value={formatMoney(sum.expense, currency)} />
-        <Stat label="Net" value={formatMoney(sum.net, currency, { sign: true })} tone={sum.net < 0 ? 'loss' : 'ink'} />
-      </div>
+      {/* The period in one card: the result first, then income and expenses, which also switch the chart below. */}
+      <section className="mt-5 rounded-card bg-surface p-4" aria-label="Summary">
+        <p className="text-sm text-muted">{scope === 'month' ? format(cursor, 'MMMM yyyy') : format(cursor, 'yyyy')}</p>
+        <p className={clsx('text-[32px] leading-tight font-bold tabular-nums', sum.net < 0 && 'text-loss')}>{formatMoney(sum.net, currency, { sign: true })}</p>
+        <p className="text-sm text-muted">
+          {sum.net < 0
+            ? `You spent ${formatMoney(-sum.net, currency)} more than you earned.`
+            : sum.net > 0
+              ? `You kept ${formatMoney(sum.net, currency)} of what you earned.`
+              : sum.income === 0
+                ? 'Nothing recorded yet.'
+                : 'You spent exactly what you earned.'}
+        </p>
+        <fieldset className="mt-4 grid grid-cols-2 gap-1 rounded-tile bg-chip p-1">
+          <legend className="sr-only">Show in chart</legend>
+          <FlowTile label="Income" value={formatMoney(sum.income, currency)} active={flow === 'income'} tone="gain" onClick={() => setFlow('income')} Icon={ArrowDownLeft} />
+          <FlowTile label="Expenses" value={formatMoney(sum.expense, currency)} active={flow === 'expense'} tone="accent" onClick={() => setFlow('expense')} Icon={ArrowUpRight} />
+        </fieldset>
+      </section>
 
-      <div className="mt-6 rounded-card bg-surface p-4">
-        <Segmented
-          label="Flow"
-          value={flow}
-          onChange={setFlow}
-          options={[
-            { value: 'income', label: 'Income', tone: 'gain' },
-            { value: 'expense', label: 'Expense' },
-          ]}
-        />
+      <div className="mt-3 rounded-card bg-surface p-4">
+        <p className="text-sm text-muted">{flow === 'expense' ? 'Expenses' : 'Income'} per month, {format(cursor, 'yyyy')}</p>
         <MonthBars
           series={series}
           flow={flow}
@@ -84,40 +90,72 @@ export function ReportsPage() {
       </div>
 
       <h2 className="mt-8 text-xl font-semibold">{flow === 'expense' ? 'Spending' : 'Income'} by category</h2>
-      <div className="mt-3 space-y-2">
-        {byCategory.length === 0 && <p className="text-sm text-muted">No {flow} recorded in this period.</p>}
-        {byCategory.map(([id, value]) => {
-          const c = categories.get(id)
-          return (
-            <div key={id} className="flex items-center gap-3 rounded-tile bg-surface p-3">
-              <IconTile icon={c?.icon} fill={categoryFill(c)} />
-              <div className="min-w-0 flex-1">
-                <div className="flex justify-between gap-2 text-[15px]">
-                  <span className="truncate font-medium">{c?.name ?? 'Unknown'}</span>
-                  <span className="font-bold tabular-nums">{formatMoney(value, currency)}</span>
-                </div>
-                <div className="mt-2 flex items-center gap-2">
-                  <div className="h-2.5 flex-1 overflow-hidden rounded-full stripes">
-                    <div className="h-full rounded-full" style={{ width: `${max ? (value / max) * 100 : 0}%`, backgroundColor: flow === 'income' ? 'var(--color-gain)' : 'var(--color-accent-ink)' }} />
+      {byCategory.length === 0 ? (
+        <p className="mt-3 rounded-card bg-surface p-5 text-sm text-muted">No {flow} recorded in {scope === 'month' ? format(cursor, 'MMMM') : format(cursor, 'yyyy')}.</p>
+      ) : (
+        <ul className="mt-3 rounded-card bg-surface px-4">
+          {byCategory.map(([id, value]) => {
+            const c = categories.get(id)
+            const share = flowTotal ? Math.round((value / flowTotal) * 100) : 0
+            return (
+              <li key={id} className="flex items-center gap-3 border-b border-line py-3 last:border-b-0">
+                <IconTile icon={c?.icon} fill={categoryFill(c)} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="truncate font-medium">{c?.name ?? 'Unknown'}</span>
+                    <span className="font-bold tabular-nums">{formatMoney(value, currency)}</span>
                   </div>
-                  <span className="w-10 text-right text-xs text-muted tabular-nums">
-                    {flowTotal ? Math.round((value / flowTotal) * 100) : 0}%
-                  </span>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-chip">
+                      <div
+                        className={clsx('h-full rounded-full', flow === 'income' ? 'bg-gain' : 'bg-accent-ink')}
+                        style={{ width: `${max ? Math.max(2, (value / max) * 100) : 0}%` }}
+                      />
+                    </div>
+                    <span className="w-9 text-right text-xs text-muted tabular-nums">{share < 1 && value > 0 ? '<1%' : `${share}%`}</span>
+                  </div>
                 </div>
-              </div>
-            </div>
-          )
-        })}
-      </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </Screen>
   )
 }
 
-function Stat({ label, value, tone = 'ink' }: { label: string; value: string; tone?: 'ink' | 'loss' }) {
+function FlowTile({
+  label,
+  value,
+  active,
+  tone,
+  onClick,
+  Icon,
+}: {
+  label: string
+  value: string
+  active: boolean
+  tone: 'gain' | 'accent'
+  onClick: () => void
+  Icon: LucideIcon
+}) {
   return (
-    <div className="rounded-tile bg-surface p-3">
-      <p className="text-xs text-muted">{label}</p>
-      <p className={`mt-1 truncate text-[15px] font-bold tabular-nums ${tone === 'loss' ? 'text-loss' : 'text-ink'}`}>{value}</p>
-    </div>
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={clsx(
+        'flex items-center gap-2.5 rounded-[14px] px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ink',
+        active ? (tone === 'gain' ? 'bg-gain-soft' : 'bg-accent-soft') : 'text-muted',
+      )}
+    >
+      <span className={clsx('grid size-8 shrink-0 place-items-center rounded-full', active ? 'bg-surface text-ink' : 'bg-surface/70')}>
+        <Icon className="size-4" aria-hidden />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-xs">{label}</span>
+        <span className={clsx('block truncate text-[15px] font-bold tabular-nums', active && 'text-ink')}>{value}</span>
+      </span>
+    </button>
   )
 }

@@ -4,13 +4,14 @@ import { useState } from 'react'
 import { useAccounts, useCategories, useRecurring } from '@/db/hooks'
 import { deleteRecurring, runRecurring, saveRecurring } from '@/db/repo'
 import { useSettings } from '@/db/settings'
-import { formatMoney, parseAmount, toMajor } from '@/domain/money'
+import { amountInput, formatMoney, parseAmount } from '@/domain/money'
 import { nextOccurrence } from '@/domain/recurring'
 import type { Recurring, RecurringFrequency } from '@/domain/types'
 import { CategoryPicker } from '@/features/transactions/CategoryPicker'
 import { categoryFill } from '@/ui/categoryColors'
 import { DATE_FORMAT, DateField } from '@/ui/DateField'
 import { Button, Empty, Field, IconTile, inputClass, Screen, Segmented } from '@/ui/primitives'
+import { AmountField, FormActions, FormCard, FormError, FormGroup, FormSummary } from '@/ui/form'
 import { oldestAccount } from '@/domain/accounts'
 
 const TYPES = [
@@ -25,6 +26,8 @@ const FREQUENCIES: Array<{ value: RecurringFrequency; label: string }> = [
   { value: 'monthly', label: 'Every month' },
   { value: 'yearly', label: 'Every year' },
 ]
+
+const SHORT_FREQUENCY: Record<RecurringFrequency, string> = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' }
 
 const toInput = (ts: number) => format(ts, 'yyyy-MM-dd')
 const day = (ts: number) => format(ts, DATE_FORMAT)
@@ -92,7 +95,7 @@ export function RecurringPage() {
 function RecurringForm({ initial, currency, onDone }: { initial: Partial<Recurring>; currency: string; onDone: () => void }) {
   const accounts = useAccounts()
   const [type, setType] = useState<Recurring['type']>(initial.type ?? 'expense')
-  const [amount, setAmount] = useState(initial.amount ? toMajor(initial.amount).toFixed(2) : '')
+  const [amount, setAmount] = useState(amountInput(initial.amount))
   const [categoryId, setCategoryId] = useState(initial.categoryId)
   const [accountId, setAccountId] = useState(initial.accountId ?? '')
   const [toAccountId, setToAccountId] = useState(initial.toAccountId ?? '')
@@ -105,11 +108,14 @@ function RecurringForm({ initial, currency, onDone }: { initial: Partial<Recurri
   const transfer = type === 'transfer'
   const account = accounts.find((a) => a.id === accountId)?.id ?? oldestAccount(accounts)?.id
   const toAccount = accounts.find((a) => a.id === toAccountId && a.id !== account)?.id
+  const value = parseAmount(amount) ?? 0
+  const ready = value > 0 && Boolean(account) && (transfer ? Boolean(toAccount) : Boolean(categoryId)) && Boolean(start)
+  const [openedAt] = useState(() => Date.now())
+  const every = FREQUENCIES.find((f) => f.value === frequency)?.label.toLowerCase() ?? ''
 
   async function submit() {
     setError(undefined)
-    const value = parseAmount(amount)
-    if (!value || value <= 0) return setError('Enter an amount above zero.')
+    if (value <= 0) return setError('Enter an amount above zero.')
     if (!account) return setError('Add an account first.')
     if (transfer ? !toAccount : !categoryId) return setError(transfer ? 'Pick the account the money goes to.' : 'Pick a category.')
     if (!start) return setError('Pick a start date.')
@@ -141,57 +147,59 @@ function RecurringForm({ initial, currency, onDone }: { initial: Partial<Recurri
   }
 
   return (
-    <div className="space-y-4 rounded-card bg-surface p-5">
+    <FormCard title={initial.id ? undefined : 'New recurring'}>
       <Segmented label="Type" value={type} options={TYPES} onChange={(t) => { setType(t); setCategoryId(undefined) }} />
-      <Field label={`Amount (${currency})`}>
-        <input className={inputClass} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="800.00" />
-      </Field>
-      <Field label="Name">
-        <input className={inputClass} value={payee} onChange={(e) => setPayee(e.target.value)} placeholder={transfer ? 'Monthly savings… (optional)' : 'Rent, Netflix… (optional)'} />
+      <AmountField label={type === 'income' ? 'You get' : type === 'transfer' ? 'You move' : 'You pay'} value={amount} onChange={setAmount} currency={currency} />
+      <Field label="For (optional)">
+        <input className={inputClass} value={payee} onChange={(e) => setPayee(e.target.value)} placeholder={transfer ? 'Monthly savings…' : 'Rent, Netflix…'} autoComplete="off" />
       </Field>
       {type !== 'transfer' && <CategoryPicker kind={type} value={categoryId} onChange={setCategoryId} onCard />}
-      <Field label={transfer ? 'From account' : 'Account'}>
-        <select className={inputClass} value={account ?? ''} onChange={(e) => setAccountId(e.target.value)}>
-          {accounts.map((a) => (
-            <option key={a.id} value={a.id}>{a.name}</option>
-          ))}
-        </select>
-      </Field>
-      {transfer && (
-        <Field label="To account">
-          <select className={inputClass} value={toAccount ?? ''} onChange={(e) => setToAccountId(e.target.value)}>
-            <option value="" disabled>Choose an account</option>
-            {accounts.filter((a) => a.id !== account).map((a) => (
+      <div className={transfer ? 'grid grid-cols-2 gap-3' : undefined}>
+        <Field label={transfer ? 'From' : 'Account'}>
+          <select className={inputClass} value={account ?? ''} onChange={(e) => setAccountId(e.target.value)}>
+            {accounts.map((a) => (
               <option key={a.id} value={a.id}>{a.name}</option>
             ))}
           </select>
         </Field>
-      )}
-      <Field label="Repeats">
-        <select className={inputClass} value={frequency} onChange={(e) => setFrequency(e.target.value as RecurringFrequency)}>
-          {FREQUENCIES.map((f) => (
-            <option key={f.value} value={f.value}>{f.label}</option>
-          ))}
-        </select>
-      </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="From" hint={initial.id ? "The start date can't be changed." : 'A past date also records the ones already due.'}>
-          <DateField value={start} onChange={setStart} disabled={Boolean(initial.id)} />
-        </Field>
-        <Field label="Until" hint="Optional. Empty repeats with no end.">
-          <DateField value={end} min={start} onChange={setEnd} clearable placeholder="No end" />
-        </Field>
+        {transfer && (
+          <Field label="To">
+            <select className={inputClass} value={toAccount ?? ''} onChange={(e) => setToAccountId(e.target.value)}>
+              <option value="" disabled>Choose</option>
+              {accounts.filter((a) => a.id !== account).map((a) => (
+                <option key={a.id} value={a.id}>{a.name}</option>
+              ))}
+            </select>
+          </Field>
+        )}
       </div>
-      {error && <p role="alert" className="text-sm font-medium text-loss">{error}</p>}
-      <div className="grid grid-cols-2 gap-2">
-        <Button variant="ghost" onClick={onDone}>Cancel</Button>
-        <Button variant="ink" onClick={submit}>{initial.id ? 'Save' : 'Add recurring'}</Button>
-      </div>
+
+      <FormGroup title="Repeats">
+        <Segmented label="Repeats" value={frequency} options={FREQUENCIES.map((f) => ({ value: f.value, label: SHORT_FREQUENCY[f.value] }))} onChange={setFrequency} />
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="From">
+            <DateField value={start} onChange={setStart} disabled={Boolean(initial.id)} />
+          </Field>
+          <Field label="Until (optional)">
+            <DateField value={end} min={start} onChange={setEnd} clearable placeholder="No end" />
+          </Field>
+        </div>
+        {value > 0 && start && (
+          <FormSummary tone={type === 'income' ? 'gain' : 'accent'}>
+            {formatMoney(value, currency)} {every}, from {day(fromInput(start, 12))}
+            {end ? ` to ${day(fromInput(end, 12))}` : ''}.{!initial.id && fromInput(start, 12) < openedAt - 86_400_000 ? ' The ones already due are recorded too.' : ''}
+          </FormSummary>
+        )}
+        {initial.id && <p className="text-xs text-muted">The start date can't be changed.</p>}
+      </FormGroup>
+
+      <FormError message={error} />
+      <FormActions onCancel={onDone} submitLabel={initial.id ? 'Save' : 'Add recurring'} onSubmit={submit} ready={ready} />
       {initial.id && (
         <Button variant="danger" className="w-full" onClick={remove}>
           Delete recurring
         </Button>
       )}
-    </div>
+    </FormCard>
   )
 }

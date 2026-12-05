@@ -1,5 +1,5 @@
-import { ChevronRight, Download, Eye, EyeOff, Upload } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { ChevronRight, Download, Eye, EyeOff, Repeat, Tags, Upload, type LucideIcon } from 'lucide-react'
+import { useRef, useState, type ReactNode } from 'react'
 import { format } from 'date-fns'
 import { Link } from 'react-router'
 import { DATE_TIME_FORMAT } from '@/ui/DateField'
@@ -17,6 +17,34 @@ const MODELS = [
 ]
 
 const CURRENCIES = ['USD', 'EUR', 'PEN', 'MXN', 'COP', 'ARS', 'CLP', 'BRL', 'GBP']
+
+/** Only what has no other way in: Inbox is on Home, Loans and Debts are in Wallet. */
+const SHORTCUTS: ReadonlyArray<{ to: string; label: string; Icon: LucideIcon; tile: string }> = [
+  { to: '/categories', label: 'Categories', Icon: Tags, tile: 'bg-gain-soft' },
+  { to: '/recurring', label: 'Recurring', Icon: Repeat, tile: 'bg-accent-soft' },
+]
+
+/** A section: small muted heading outside the card. `list` drops the padding for edge-to-edge rows. */
+function Group({ title, children, list, className }: { title: string; children: ReactNode; list?: boolean; className?: string }) {
+  return (
+    <section aria-label={title}>
+      <h2 className="mb-2 px-1 text-sm font-semibold text-muted">{title}</h2>
+      {list ? <div className="rounded-card bg-surface">{children}</div> : <Card className={className ?? 'space-y-4'}>{children}</Card>}
+    </section>
+  )
+}
+
+/** One-line setting: label on the left, its control on the right. */
+function Row({ label, htmlFor, children }: { label: string; htmlFor: string; children: ReactNode }) {
+  return (
+    <div className="flex min-h-14 items-center gap-3 border-b border-line px-5 last:border-b-0">
+      <label htmlFor={htmlFor} className="shrink-0 font-medium">{label}</label>
+      <div className="min-w-0 flex-1 text-right">{children}</div>
+    </div>
+  )
+}
+
+const inlineControl = 'w-full bg-transparent py-3 text-right text-[15px] text-muted outline-none focus:text-ink'
 
 export function SettingsPage() {
   const s = useSettings()
@@ -50,23 +78,49 @@ export function SettingsPage() {
 
   return (
     <Screen back title="Settings">
-      <div className="space-y-4">
-        <Card className="space-y-4">
-          <h2 className="text-lg font-semibold">Profile</h2>
-          <Field label="Your name">
-            <input className={inputClass} value={s.displayName} onChange={(e) => setSetting('displayName', e.target.value)} />
-          </Field>
-          <Field label="Currency" hint="Used to display every amount.">
-            <select className={inputClass} value={s.baseCurrency} onChange={(e) => setSetting('baseCurrency', e.target.value)}>
+      <div className="space-y-6">
+        <section aria-label="Shortcuts">
+          <div className="rounded-card bg-surface">
+            {SHORTCUTS.map(({ to, label, Icon, tile }) => (
+              <Link key={to} to={to} className="flex items-center gap-3 border-b border-line px-4 py-3 font-medium first:rounded-t-card last:rounded-b-card last:border-b-0 focus-visible:outline-2 focus-visible:outline-ink">
+                <span className={`grid size-9 shrink-0 place-items-center rounded-xl text-ink ${tile}`}>
+                  <Icon className="size-[18px]" aria-hidden strokeWidth={2.25} />
+                </span>
+                <span className="flex-1">{label}</span>
+                <ChevronRight className="size-5 text-muted" aria-hidden />
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        <Group title="Profile" list>
+          <Row label="Name" htmlFor="set-name">
+            <input id="set-name" className={inlineControl} value={s.displayName} onChange={(e) => setSetting('displayName', e.target.value)} placeholder="Add your name" />
+          </Row>
+          <Row label="Currency" htmlFor="set-currency">
+            <select id="set-currency" className={`${inlineControl} cursor-pointer [text-align-last:right]`} value={s.baseCurrency} onChange={(e) => setSetting('baseCurrency', e.target.value)}>
               {CURRENCIES.map((c) => (
                 <option key={c}>{c}</option>
               ))}
             </select>
-          </Field>
-        </Card>
+          </Row>
+        </Group>
 
-        <Card className="space-y-4">
-          <h2 className="text-lg font-semibold">AI</h2>
+        <Group title="Budget alerts" className="space-y-2">
+          <label className="flex items-center justify-between gap-3 font-medium">
+            Notify me on this phone
+            <input
+              type="checkbox"
+              className="size-5 accent-ink"
+              checked={s.budgetNotifications}
+              onChange={(e) => void toggleBudgetNotifications(e.target.checked)}
+            />
+          </label>
+          <p className="text-sm text-muted">The app always shows an alert at 80% and when a budget goes over. This also sends a phone notification.</p>
+          {notifyMsg && <p role="alert" className="text-sm font-medium text-loss">{notifyMsg}</p>}
+        </Group>
+
+        <Group title="AI">
           <Field
             label="Anthropic API key"
             hint="Stored only on this phone and never included in backups. Captured text and your category names are sent to Claude to classify them."
@@ -117,27 +171,9 @@ export function SettingsPage() {
               ))}
             </select>
           </Field>
-        </Card>
+        </Group>
 
-        <Card className="space-y-3">
-          <h2 className="text-lg font-semibold">Budget alerts</h2>
-          <p className="text-sm text-muted">
-            The app always shows an alert when a budget reaches 80% and when it goes over. Turn this on to also get a phone notification.
-          </p>
-          <label className="flex items-center gap-3 text-[15px]">
-            <input
-              type="checkbox"
-              className="size-5 accent-ink"
-              checked={s.budgetNotifications}
-              onChange={(e) => void toggleBudgetNotifications(e.target.checked)}
-            />
-            Notify me on this phone
-          </label>
-          {notifyMsg && <p role="alert" className="text-sm font-medium text-loss">{notifyMsg}</p>}
-        </Card>
-
-        <Card className="space-y-3">
-          <h2 className="text-lg font-semibold">Backup</h2>
+        <Group title="Backup" className="space-y-3">
           <p className="text-sm text-muted">
             Your data lives only on this phone. Export a backup to keep it safe or to move it to another phone, then import it there.
           </p>
@@ -165,22 +201,7 @@ export function SettingsPage() {
             Import from CSV
             <ChevronRight className="size-5" />
           </Link>
-        </Card>
-
-        <Card className="p-0">
-          {[
-            { to: '/recurring', label: 'Recurring' },
-            { to: '/loans', label: 'Loans' },
-            { to: '/debts', label: 'Debts' },
-            { to: '/categories', label: 'Categories' },
-            { to: '/capture', label: 'Inbox' },
-          ].map((l) => (
-            <Link key={l.to} to={l.to} className="flex items-center justify-between border-b border-line px-5 py-4 font-medium last:border-b-0">
-              {l.label}
-              <ChevronRight className="size-5 text-muted" />
-            </Link>
-          ))}
-        </Card>
+        </Group>
       </div>
     </Screen>
   )

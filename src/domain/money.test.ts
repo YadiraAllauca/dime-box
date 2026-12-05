@@ -1,4 +1,4 @@
-import { formatMoney, keypadAppend, parseAmount, splitMoney } from './money'
+import { amountInput, formatMoney, keypadAppend, parseAmount, splitMoney } from './money'
 
 describe('parseAmount', () => {
   it.each([
@@ -36,5 +36,16 @@ describe('keypadAppend', () => {
     for (const k of ['3', '2', '4', '0', '0']) v = keypadAppend(v, k)
     expect(v).toBe(32400)
     expect(keypadAppend(v, 'back')).toBe(3240)
+  })
+})
+
+describe('amountInput', () => {
+  it('writes minor units as editable text that parses back to the same value', () => {
+    expect(amountInput(123456)).toBe('1234.56')
+    expect(amountInput(5)).toBe('0.05')
+    expect(amountInput(-2500)).toBe('-25.00')
+    expect(amountInput(0)).toBe('')
+    expect(amountInput(undefined)).toBe('')
+    for (const v of [1, 99, 100, 123456789, -7]) expect(parseAmount(amountInput(v))).toBe(v)
   })
 })

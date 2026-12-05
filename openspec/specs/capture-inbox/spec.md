@@ -4,7 +4,7 @@
 Collect money-related text from outside the app and hold it for review before it becomes a transaction.
 ## Requirements
 ### Requirement: Capture intake
-The system SHALL accept captured text from pasting in the app and from the Android share sheet. The share sheet uses the Web Share Target at `/capture/share` with `POST multipart/form-data`. The system SHALL also accept up to 10 images shared the same way; each one is processed as a screenshot capture. Every text capture SHALL be validated (3 to 4000 characters) and stored with its origin and time. Whether a capture becomes a transaction without review is governed by the auto-save rules.
+The system SHALL accept captured text from the Android share sheet and from voice entry. The share sheet uses the Web Share Target at `/capture/share` with `POST multipart/form-data`. The system SHALL also accept up to 10 images shared the same way; each one is processed as a screenshot capture. Every text capture SHALL be validated (3 to 4000 characters) and stored with its origin and time. Whether a capture becomes a transaction without review is governed by the auto-save rules.
 
 #### Scenario: Share from another app
 - **WHEN** the user shares a bank SMS to Dime Box
@@ -22,11 +22,15 @@ Captures that are not handled automatically SHALL show the original text and edi
 - **THEN** a transaction is created with the reviewed values and the item leaves the inbox
 
 ### Requirement: Inbox visibility
-The home screen SHALL show a count of items waiting for review and link to the inbox.
+The home screen SHALL show a count of items waiting for review and link to the inbox. The inbox SHALL only review captures; it SHALL NOT offer a way to add text or images. New captures come from the share sheet, voice, screenshots and photos.
 
 #### Scenario: Pending badge
 - **WHEN** two items are waiting
 - **THEN** the home screen inbox button shows "2"
+
+#### Scenario: Review only
+- **WHEN** the user opens the inbox
+- **THEN** it lists what needs review and what was handled automatically, with no field to paste text or add a screenshot
 
 ### Requirement: Automatic saving
 When "Save captured transactions automatically" is on (the default), a classified capture SHALL be saved as a transaction without review if all of these hold:
@@ -78,7 +82,7 @@ The inbox SHALL list captures saved or ignored automatically in the last 7 days.
 - **THEN** the transaction is deleted and the capture appears under items to review
 
 ### Requirement: Screenshot intake
-The inbox SHALL accept an image, either picked from the device or pasted. The image SHALL be downscaled on the device and stored on the capture until extraction succeeds. Every transaction found in it SHALL become its own capture and follow the automatic saving rules.
+The app SHALL accept an image, either picked from the device or pasted on the screenshot screen. The image SHALL be downscaled on the device and stored on the capture until extraction succeeds. Every transaction found in it SHALL become its own capture and follow the automatic saving rules.
 
 #### Scenario: Bank movement list
 - **WHEN** the user adds a screenshot showing three card payments

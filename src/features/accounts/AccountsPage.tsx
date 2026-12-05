@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react'
+import { ChevronRight, Plus } from 'lucide-react'
 import { Link } from 'react-router'
 import { useBalances } from '@/db/hooks'
 import { useSettings } from '@/db/settings'
@@ -28,12 +28,11 @@ export function AccountsPage() {
           </p>
           <p className="mt-6 text-sm text-ink/70">Total balance</p>
           <BigAmount minor={total} currency={baseCurrency} className="text-[40px] leading-tight" muted="text-ink/45" />
-          {(hasSavings || lent !== 0) && (
+          {hasSavings && (
             <div className="mt-4 flex gap-2">
               {[
                 { label: 'Available', value: available, show: true },
                 { label: 'Savings', value: savings, show: hasSavings },
-                { label: 'Lent', value: lent, show: lent !== 0 },
               ]
                 .filter((g) => g.show)
                 .map((g) => (
@@ -51,6 +50,28 @@ export function AccountsPage() {
           className="absolute top-5 right-5 grid size-11 place-items-center rounded-full bg-ink text-white"
         >
           <Plus className="size-5" />
+        </Link>
+      </div>
+
+      {/* Outside the balance: what others owe you, and what you owe. */}
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <Link to="/loans" className="rounded-card bg-surface p-4 focus-visible:outline-2 focus-visible:outline-ink">
+          <span className="flex items-center justify-between">
+            <IconTile icon="trending-up" tone="gain" />
+            <ChevronRight className="size-5 text-muted" aria-hidden />
+          </span>
+          <span className="mt-3 block text-sm text-muted">Loans</span>
+          <span className="block truncate text-lg font-bold tabular-nums">{formatMoney(lent, baseCurrency)}</span>
+          <span className="block text-xs text-muted">Lent, to get back</span>
+        </Link>
+        <Link to="/debts" className="rounded-card bg-surface p-4 focus-visible:outline-2 focus-visible:outline-ink">
+          <span className="flex items-center justify-between">
+            <IconTile icon="credit-card" tone="accent" />
+            <ChevronRight className="size-5 text-muted" aria-hidden />
+          </span>
+          <span className="mt-3 block text-sm text-muted">Debts</span>
+          <span className={`block truncate text-lg font-bold tabular-nums ${owed > 0 ? 'text-loss' : ''}`}>{formatMoney(owed, baseCurrency)}</span>
+          <span className="block text-xs text-muted">{openDebts.length > 0 ? 'You owe, not in balance' : 'You owe'}</span>
         </Link>
       </div>
 
@@ -75,24 +96,6 @@ export function AccountsPage() {
         <AccountList accounts={accounts} byAccount={byAccount} />
       )}
 
-      <Link to="/loans" className="mt-4 flex items-center gap-4 rounded-card bg-surface px-4 py-4">
-        <IconTile icon="trending-up" tone="gain" />
-        <span className="min-w-0 flex-1">
-          <span className="block text-[17px] font-medium">Loans</span>
-          <span className="block text-sm text-muted">Money you lent and expect back</span>
-        </span>
-        <span className="font-bold tabular-nums">{formatMoney(lent, baseCurrency)}</span>
-      </Link>
-      <Link to="/debts" className="mt-3 flex items-center gap-4 rounded-card bg-surface px-4 py-4">
-        <IconTile icon="credit-card" tone="accent" />
-        <span className="min-w-0 flex-1">
-          <span className="block text-[17px] font-medium">Debts</span>
-          <span className="block text-sm text-muted">
-            {openDebts.length === 0 ? 'Money you owe and pay back' : `${openDebts.length === 1 ? '1 debt' : `${openDebts.length} debts`}, not counted in your balance`}
-          </span>
-        </span>
-        <span className={owed > 0 ? 'font-bold tabular-nums text-loss' : 'font-bold tabular-nums'}>{formatMoney(owed, baseCurrency)}</span>
-      </Link>
     </Screen>
   )
 }

@@ -1,15 +1,15 @@
 import { clsx } from 'clsx'
 import { formatDistanceToNow } from 'date-fns'
-import { ImagePlus, Loader2, Sparkles } from 'lucide-react'
+import { Loader2, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useAccounts, useCaptures, useCategoryMap } from '@/db/hooks'
 import { useSettings } from '@/db/settings'
-import { formatMoney, parseAmount } from '@/domain/money'
+import { amountInput, formatMoney, parseAmount } from '@/domain/money'
 import type { CaptureItem } from '@/domain/types'
-import { Button, Empty, Field, inputClass, Screen } from '@/ui/primitives'
+import { Button, inputClass, Screen } from '@/ui/primitives'
 import { Analyzing } from './CaptureOutcome'
-import { imageFromClipboard, prepareImage } from './image'
+import { prepareImage } from './image'
 import { useClassifying } from './useClassifying'
 import { CategoryPicker } from '@/features/transactions/CategoryPicker'
 import { acceptCapture, classifyCapture, dismissCapture, ingest, ingestImage, undoAutoHandled } from './pipeline'
@@ -23,82 +23,27 @@ export function CapturePage() {
   const recentAuto = handled.filter((c) => c.autoHandled && c.receivedAt >= since)
   const autoSaved = recentAuto.filter((c) => c.status === 'accepted')
   const ignored = recentAuto.filter((c) => c.status === 'dismissed')
-  const [text, setText] = useState('')
-  const [error, setError] = useState<string>()
-  const [reading, setReading] = useState(false)
-  const fileRef = useRef<HTMLInputElement>(null)
-
-  async function addImage(file: File) {
-    setError(undefined)
-    setReading(true)
-    try {
-      await ingestImage(await prepareImage(file))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not read that image.')
-    } finally {
-      setReading(false)
-    }
-  }
-
-  async function addPasted() {
-    setError(undefined)
-    try {
-      await ingest({ origin: 'paste', text })
-      setText('')
-    } catch {
-      setError('Paste the full notification or e-mail text (at least a few words).')
-    }
-  }
-
   return (
     <Screen back title="Inbox">
       {!settings.anthropicApiKey && (
-        <p className="mb-4 rounded-tile bg-surface p-4 text-sm">
+        <p className="mb-4 rounded-tile bg-accent-soft p-4 text-sm">
           AI classification is off. <Link to="/settings" className="font-semibold underline">Add your Anthropic API key</Link> to fill in amount, category and account automatically.
         </p>
       )}
-      <Field label="Paste a notification, SMS or e-mail, or a screenshot" hint="A screenshot of your bank app's movements list works too: every movement in it is read.">
-        <textarea
-          className={`${inputClass} h-28 resize-none py-3`}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onPaste={(e) => {
-            const file = imageFromClipboard(e)
-            if (file) {
-              e.preventDefault()
-              void addImage(file)
-            }
-          }}
-          placeholder="You paid $24.99 at Megogo with your card ending 7024"
-        />
-      </Field>
-      {error && <p role="alert" className="mt-2 text-sm font-medium text-loss">{error}</p>}
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <Button variant="ink" onClick={addPasted} disabled={text.trim().length < 3}>
-          <Sparkles className="size-5" /> {settings.autoSaveCaptures && settings.anthropicApiKey ? 'Add' : 'Add to inbox'}
-        </Button>
-        <Button variant="gain" onClick={() => fileRef.current?.click()} disabled={reading}>
-          {reading ? <Loader2 className="size-5 animate-spin" /> : <ImagePlus className="size-5" />} Screenshot
-        </Button>
-      </div>
-      <input
-        ref={fileRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0]
-          if (f) void addImage(f)
-          e.target.value = ''
-        }}
-      />
-      {settings.autoSaveCaptures && settings.anthropicApiKey && (
-        <p className="mt-2 text-xs text-muted">Clear transactions are saved automatically. Only unclear ones wait here for you.</p>
-      )}
+      <p className="text-sm text-muted">
+        Movements that couldn't be recorded on their own wait here: a missing amount, an unclear category or an account that doesn't match. Fix what's off and
+        save it, or dismiss it.
+      </p>
 
-      <h2 className="mt-8 text-lg font-semibold">Needs review</h2>
+      <h2 className="mt-6 text-lg font-semibold">
+        Needs review{items.length > 0 && <span className="ml-2 rounded-full bg-loss px-2 py-0.5 align-middle text-xs font-bold text-white">{items.length}</span>}
+      </h2>
       <div className="mt-3 space-y-3">
-        {items.length === 0 && <Empty title="Nothing to review">Unclear messages show up here.</Empty>}
+        {items.length === 0 && (
+          <p className="rounded-card bg-surface p-5 text-sm text-muted">
+            All clear. When a captured movement looks off or incomplete, it shows up here.
+          </p>
+        )}
         {items.map((item) => (
           <CaptureCard key={`${item.id}:${item.status}`} item={item} hasKey={Boolean(settings.anthropicApiKey)} currency={settings.baseCurrency} />
         ))}
@@ -159,7 +104,7 @@ function CaptureCard({ item, hasKey, currency }: { item: CaptureItem; hasKey: bo
   const accounts = useAccounts()
   const s = item.suggestion
   const [type, setType] = useState<'income' | 'expense'>(s?.type === 'income' ? 'income' : 'expense')
-  const [amount, setAmount] = useState(s ? (s.amount / 100).toFixed(2) : '')
+  const [amount, setAmount] = useState(amountInput(s?.amount))
   const [categoryId, setCategoryId] = useState(s?.categoryId ?? '')
   const [accountId, setAccountId] = useState(s?.accountId ?? '')
   const analyzing = useClassifying(item.id)

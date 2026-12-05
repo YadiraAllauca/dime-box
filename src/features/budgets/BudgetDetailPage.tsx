@@ -7,11 +7,12 @@ import { useCategoryMap, useTransactions } from '@/db/hooks'
 import { deleteBudget, saveBudget } from '@/db/repo'
 import { useSettings } from '@/db/settings'
 import { budgetProgress, inPeriod, monthPeriod, yearPeriod } from '@/domain/ledger'
-import { formatMoney, parseAmount } from '@/domain/money'
+import { amountInput, formatMoney, parseAmount } from '@/domain/money'
 import type { Budget } from '@/domain/types'
 import { TransactionList } from '@/features/transactions/TransactionList'
 import { categoryFill } from '@/ui/categoryColors'
-import { Button, Card, Field, IconTile, inputClass, Screen } from '@/ui/primitives'
+import { Button, Card, IconTile, Screen, Segmented } from '@/ui/primitives'
+import { AmountField, FormActions, FormCard, FormError, FormGroup, FormSummary } from '@/ui/form'
 import { STATUS_LABEL } from './statusLabels'
 
 /** `/budgets/:id`: progress, edit, and the expenses behind the budget. */
@@ -105,35 +106,36 @@ function BudgetDetail({ budget }: { budget: Budget }) {
   )
 }
 
+const PERIODS = [
+  { value: 'monthly', label: 'Every month' },
+  { value: 'yearly', label: 'Every year' },
+] as const
+
 function EditBudget(props: { budget: Budget; currency: string; onDone: () => void; onRemove: () => void }) {
   const { budget } = props
-  const [limit, setLimit] = useState((budget.limit / 100).toFixed(2))
+  const [limit, setLimit] = useState(amountInput(budget.limit))
   const [period, setPeriod] = useState<Budget['period']>(budget.period)
   const [error, setError] = useState<string>()
+  const value = parseAmount(limit) ?? 0
 
   async function submit() {
-    const value = parseAmount(limit)
-    if (!value || value <= 0) return setError('Enter a limit above zero.')
-    await saveBudget({ categoryId: budget.categoryId, limit: value, period })
-    props.onDone()
+    try {
+      await saveBudget({ categoryId: budget.categoryId, limit: value, period })
+      props.onDone()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
   }
 
   return (
-    <Card className="mt-4 space-y-4">
-      <Field label={`Limit (${props.currency})`}>
-        <input className={inputClass} inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} />
-      </Field>
-      <Field label="Period">
-        <select className={inputClass} value={period} onChange={(e) => setPeriod(e.target.value as Budget['period'])}>
-          <option value="monthly">Monthly</option>
-          <option value="yearly">Yearly</option>
-        </select>
-      </Field>
-      {error && <p role="alert" className="text-sm font-medium text-loss">{error}</p>}
-      <div className="grid grid-cols-2 gap-2">
-        <Button variant="ghost" onClick={props.onRemove}>Remove</Button>
-        <Button variant="gain" onClick={submit}>Save</Button>
-      </div>
-    </Card>
+    <FormCard className="mt-4">
+      <AmountField label="You can spend" value={limit} onChange={setLimit} currency={props.currency} />
+      <FormGroup title="Starts again">
+        <Segmented label="Starts again" value={period} options={PERIODS} onChange={setPeriod} />
+        {value > 0 && <FormSummary>You'll get an alert at {formatMoney(Math.round(value * 0.8), props.currency)} (80%) and when you go over.</FormSummary>}
+      </FormGroup>
+      <FormError message={error} />
+      <FormActions onCancel={props.onRemove} cancelLabel="Remove" submitLabel="Save" onSubmit={submit} ready={value > 0} />
+    </FormCard>
   )
 }

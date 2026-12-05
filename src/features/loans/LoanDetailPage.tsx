@@ -7,12 +7,13 @@ import { db } from '@/db/db'
 import { useAccountMap, useAccounts } from '@/db/hooks'
 import { addLoanPayment, closeLoan, deleteLoan, deleteTransaction, reopenLoan } from '@/db/repo'
 import { useSettings } from '@/db/settings'
-import { formatMoney, parseAmount } from '@/domain/money'
+import { amountInput, formatMoney, parseAmount } from '@/domain/money'
 import { loanStatus, type LoanStatus } from '@/domain/loans'
 import type { Transaction } from '@/domain/types'
 import { DATE_FORMAT, DateField } from '@/ui/DateField'
 import { fromDateInput, toDateInput } from '@/ui/dateInput'
 import { BigAmount, Button, Field, inputClass, Screen } from '@/ui/primitives'
+import { AmountField, FormActions, FormCard, FormError, FormSummary } from '@/ui/form'
 import { useGoBack } from '@/ui/useGoBack'
 import { LoanForm } from './LoanForm'
 import { dueText, gainPercent, termsText } from './loanText'
@@ -165,15 +166,15 @@ function Projection({ s, currency }: { s: LoanStatus; currency: string }) {
 
 function PaymentForm({ s, currency, onDone }: { s: LoanStatus; currency: string; onDone: () => void }) {
   const accounts = useAccounts()
-  const [amount, setAmount] = useState(s.remaining > 0 ? (s.remaining / 100).toFixed(2) : '')
+  const [amount, setAmount] = useState(amountInput(s.remaining > 0 ? s.remaining : undefined))
   const [accountId, setAccountId] = useState(s.loan.accountId)
   const [date, setDate] = useState(() => toDateInput(Date.now()))
   const [error, setError] = useState<string>()
   const account = accounts.find((a) => a.id === accountId)?.id ?? oldestAccount(accounts)?.id
+  const value = parseAmount(amount) ?? 0
+  const interest = Math.max(0, value - s.outstanding)
 
   async function submit() {
-    const value = parseAmount(amount)
-    if (!value || value <= 0) return setError('Enter an amount above zero.')
     if (!account) return setError('Add an account first.')
     try {
       await addLoanPayment(s.loan.id, { amount: value, accountId: account, date: fromDateInput(date, 'noon') })
@@ -184,27 +185,31 @@ function PaymentForm({ s, currency, onDone }: { s: LoanStatus; currency: string;
   }
 
   return (
-    <div className="space-y-4 rounded-card bg-surface p-5">
-      <Field label={`Amount received (${currency})`} hint={s.outstanding > 0 ? `${formatMoney(s.outstanding, currency)} of the amount lent is still out; anything above it counts as interest.` : 'Counts as interest.'}>
-        <input className={inputClass} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
-      </Field>
+    <FormCard title="Payment received">
+      <AmountField label={`${s.loan.person} pays you`} value={amount} onChange={setAmount} currency={currency} />
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Into account">
+        <Field label="Into">
           <select className={inputClass} value={account ?? ''} onChange={(e) => setAccountId(e.target.value)}>
             {accounts.map((a) => (
               <option key={a.id} value={a.id}>{a.name}</option>
             ))}
           </select>
         </Field>
-        <Field label="Received on">
+        <Field label="On">
           <DateField value={date} onChange={(v) => v && setDate(v)} />
         </Field>
       </div>
-      {error && <p role="alert" className="text-sm font-medium text-loss">{error}</p>}
-      <div className="grid grid-cols-2 gap-2">
-        <Button variant="ghost" onClick={onDone}>Cancel</Button>
-        <Button variant="ink" onClick={submit}>Save payment</Button>
-      </div>
-    </div>
+      {value > 0 && (
+        <FormSummary>
+          {interest === 0
+            ? `${formatMoney(s.outstanding - value, currency)} of the amount lent still out after this.`
+            : interest === value
+              ? 'All of it counts as interest.'
+              : `Covers what's still out, plus ${formatMoney(interest, currency)} of interest.`}
+        </FormSummary>
+      )}
+      <FormError message={error} />
+      <FormActions onCancel={onDone} submitLabel="Save payment" onSubmit={submit} ready={value > 0} />
+    </FormCard>
   )
 }

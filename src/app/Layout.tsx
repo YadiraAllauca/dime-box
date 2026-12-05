@@ -10,7 +10,7 @@ import { UpdatePrompt } from './UpdatePrompt'
 
 const TABS = [
   { to: '/', label: 'Home', icon: House, end: true },
-  { to: '/budgets', label: 'Budgets', icon: PiggyBank },
+  { to: '/budgets', label: 'Plan', icon: PiggyBank },
   { to: '/reports', label: 'Reports', icon: ChartColumn },
   { to: '/accounts', label: 'Wallet', icon: WalletCards },
 ]

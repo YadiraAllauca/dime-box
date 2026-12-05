@@ -1,8 +1,8 @@
 import { clsx } from 'clsx'
 import { format } from 'date-fns'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Plus, Target } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Target } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { db } from '@/db/db'
 import { useBalances, useCategoryMap, useTransactions } from '@/db/hooks'
 import { deleteGoal } from '@/db/repo'
@@ -12,25 +12,24 @@ import { formatMoney } from '@/domain/money'
 import type { Goal } from '@/domain/types'
 import { categoryFill } from '@/ui/categoryColors'
 import { Navigate } from 'react-router'
-import { BigAmount, Button, IconTile } from '@/ui/primitives'
+import { BigAmount, IconTile } from '@/ui/primitives'
+import { StartCard } from '@/ui/StartCard'
 import { GoalForm } from './GoalForm'
 import { AiPlanSection } from './AiPlanSection'
 
-/** `/plan` lives on the Budgets tab now, as its "Goals & plan" view. */
+/** `/plan` lives on the Plan tab now, as its "Goals" view. */
 export function PlanPage() {
   return <Navigate to="/budgets?view=plan" replace />
 }
 
 /** The monthly picture, goals with their forecast, and the plan from Claude. Shown inside Budgets. */
-export function PlanView() {
+export function PlanView({ adding, setAdding }: { adding: boolean; setAdding: (v: boolean) => void }) {
   const { baseCurrency } = useSettings()
   const txs = useTransactions()
   const goals = useLiveQuery(() => db.goals.toArray().then((g) => g.sort((a, b) => a.createdAt - b.createdAt)), [])
   const { byAccount, accounts } = useBalances()
   const [now] = useState(() => Date.now())
   const picture = useMemo(() => monthlyPicture(txs, now), [txs, now])
-  /** `false` = not adding; a string = the form is open, pre-filled with that name. */
-  const [adding, setAdding] = useState<string | false>(false)
 
   const forecasts = useMemo(
     () => (goals ?? []).map((g) => ({ goal: g, forecast: goalForecast(g, g.accountId ? (byAccount.get(g.accountId) ?? 0) : 0, picture.left, now) })),
@@ -39,62 +38,55 @@ export function PlanView() {
 
   return (
     <>
-      <MonthCard picture={picture} currency={baseCurrency} />
-
-      <section className="mt-7" aria-labelledby="goals-heading">
-        <div className="flex items-center justify-between">
-          <h2 id="goals-heading" className="text-lg font-semibold">Goals</h2>
-          {adding === false && (goals?.length ?? 0) > 0 && (
-            <Button variant="gain" className="h-10 px-4 text-sm" onClick={() => setAdding('')}>
-              <Plus className="size-4" /> New goal
-            </Button>
-          )}
-        </div>
-        {adding !== false && (
-          <div className="mt-3">
-            <GoalForm key={adding} initialName={adding} currency={baseCurrency} onDone={() => setAdding(false)} />
-          </div>
+      {/* Three steps that build on each other: what you want, what you can put aside, and how to get there sooner. */}
+      <Step n={1} title="Your goals" note="What you're saving for, and when you get there at today's pace.">
+        {adding && <GoalForm currency={baseCurrency} onDone={() => setAdding(false)} />}
+        {goals?.length === 0 && !adding && (
+          <StartCard
+            title="Set your first goal"
+            note="A house, a trip, a safety cushion."
+            options={[{ key: 'goal', title: 'Savings goal', body: 'An amount to reach, with or without a date.', Icon: Target, tile: 'bg-gain-soft', onClick: () => setAdding(true) }]}
+          />
         )}
-        <div className="mt-3 space-y-3">
-          {goals?.length === 0 && adding === false && <GoalStarter onStart={() => setAdding('')} />}
-          {forecasts.map(({ goal, forecast }) => (
-            <GoalCard
-              key={goal.id}
-              goal={goal}
-              forecast={forecast}
-              left={picture.left}
-              accountName={accounts.find((a) => a.id === goal.accountId)?.name}
-              shared={Boolean(goal.accountId) && (goals ?? []).some((g) => g.id !== goal.id && g.accountId === goal.accountId)}
-              currency={baseCurrency}
-            />
-          ))}
-        </div>
-      </section>
+        {forecasts.map(({ goal, forecast }) => (
+          <GoalCard
+            key={goal.id}
+            goal={goal}
+            forecast={forecast}
+            left={picture.left}
+            accountName={accounts.find((a) => a.id === goal.accountId)?.name}
+            shared={Boolean(goal.accountId) && (goals ?? []).some((g) => g.id !== goal.id && g.accountId === goal.accountId)}
+            currency={baseCurrency}
+          />
+        ))}
+      </Step>
 
-      <AiPlanSection picture={picture} forecasts={forecasts} />
+      <Step n={2} title="What you can save" note="Income minus spending, on average. This is what can go toward your goals each month.">
+        <MonthCard picture={picture} currency={baseCurrency} />
+      </Step>
+
+      <Step n={3} title="Get there sooner" note="Claude suggests spending limits so more is left for your goals. You choose what to apply.">
+        <AiPlanSection picture={picture} forecasts={forecasts} />
+      </Step>
     </>
   )
 }
 
-/** Empty state for goals: the whole card starts a new goal. */
-function GoalStarter({ onStart }: { onStart: () => void }) {
+/** A numbered step: the numbers are real, each step uses the one before it. */
+function Step({ n, title, note, children }: { n: number; title: string; note: string; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      onClick={onStart}
-      className="flex w-full items-center gap-4 rounded-card bg-surface p-4 text-left active:bg-chip focus-visible:outline-2 focus-visible:outline-ink"
-    >
-      <span className="grid size-12 shrink-0 place-items-center rounded-tile bg-gain-soft text-ink">
-        <Target className="size-6" aria-hidden strokeWidth={2.25} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block font-semibold">Add your first goal</span>
-        <span className="block text-sm text-muted">See when you get there at today's pace</span>
-      </span>
-      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-gain-soft text-ink" aria-hidden>
-        <Plus className="size-5" />
-      </span>
-    </button>
+    <section className="mt-7 first:mt-0" aria-labelledby={`step-${n}`}>
+      <div className="flex items-start gap-3">
+        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-ink text-sm font-bold text-white" aria-hidden>
+          {n}
+        </span>
+        <div>
+          <h2 id={`step-${n}`} className="text-lg leading-7 font-semibold">{title}</h2>
+          <p className="text-sm text-muted">{note}</p>
+        </div>
+      </div>
+      <div className="mt-3 space-y-3">{children}</div>
+    </section>
   )
 }
 
@@ -103,10 +95,8 @@ function MonthCard({ picture: p, currency }: { picture: MonthlyPicture; currency
   if (p.months === 0) {
     return (
       <section className="rounded-card bg-surface p-5" aria-label="Your month">
-        <p className="font-semibold">Your monthly picture starts next month</p>
-        <p className="mt-1 text-sm text-muted">
-          It averages full months of income and spending. Once this month is over, you'll see what is left each month and when you reach each goal.
-        </p>
+        <p className="font-semibold">Ready after this month</p>
+        <p className="mt-1 text-sm text-muted">It needs one full month of income and spending. Then you'll see what's left each month and when you reach each goal.</p>
       </section>
     )
   }
