@@ -1,4 +1,4 @@
-## 1. My Money import
+## 1. CSV import
 
 - [x] 1.1 CSV parser and import plan with tests
 - [x] 1.2 Atomic apply with test

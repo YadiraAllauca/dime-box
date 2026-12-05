@@ -16,6 +16,7 @@ It runs as an installable PWA, and the same build is packaged as an Android app 
 | Budget alerts at 80% and over limit: in-app banner, Home card, tab badge, optional phone notification | done |
 | Monthly & yearly reports, 12-month chart, breakdown by category | done |
 | JSON backup export (share sheet/download) and validated import | done |
+| Import history from a CSV file, with optional current balances, safe to repeat | done |
 | Inbox: paste text or share from any app → Claude saves clear transactions automatically (undo for 7 days), unclear ones wait for review | done |
 | Camera photos of receipts (one movement with the total): in-app camera from Home or the "Take a photo" app-icon shortcut | done |
 | App-icon shortcuts (long-press the icon, or drag to the home screen): Take a photo, Voice, New expense, New income, Screenshot | done |

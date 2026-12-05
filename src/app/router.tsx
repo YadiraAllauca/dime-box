@@ -12,6 +12,7 @@ import { LoanDetailPage } from '@/features/loans/LoanDetailPage'
 import { LoansPage } from '@/features/loans/LoansPage'
 import { RecurringPage } from '@/features/recurring/RecurringPage'
 import { ReportsPage } from '@/features/reports/ReportsPage'
+import { ImportCsvPage } from '@/features/import/ImportCsvPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import { AccountDetailPage } from '@/features/accounts/AccountDetailPage'
 import { BudgetDetailPage } from '@/features/budgets/BudgetDetailPage'
@@ -44,6 +45,7 @@ export const router = createBrowserRouter([
       { path: 'loans', element: <LoansPage /> },
       { path: 'loans/:id', element: <LoanDetailPage /> },
       { path: 'settings', element: <SettingsPage /> },
+      { path: 'settings/import', element: <ImportCsvPage /> },
     ],
   },
 ])
