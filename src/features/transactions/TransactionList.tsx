@@ -55,7 +55,7 @@ const PAGE = 40
 export function TransactionList({ txs, empty = 'Try another filter or add a transaction.' }: { txs: readonly Transaction[]; empty?: string }) {
   const { baseCurrency } = useSettings()
   const categories = useCategoryMap()
-  const accounts = useAccounts(true)
+  const accounts = useAccounts(true, true)
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts])
   // Without IntersectionObserver (very old browsers) draw everything at once.
   const [shown, setShown] = useState(() => (typeof IntersectionObserver === 'undefined' ? Infinity : PAGE))

@@ -3,7 +3,8 @@ export type Minor = number
 
 export type TransactionType = 'income' | 'expense' | 'transfer'
 export type CategoryKind = 'income' | 'expense'
-export type AccountKind = 'cash' | 'bank' | 'card' | 'savings' | 'wallet' | 'other'
+/** `loan` is the single internal account that holds money lent to others; it is never picked by the user. */
+export type AccountKind = 'cash' | 'bank' | 'card' | 'savings' | 'wallet' | 'other' | 'loan'
 
 export interface Account {
   id: string
@@ -49,8 +50,36 @@ export interface Transaction {
   source: 'manual' | 'capture'
   /** Schedule that created it, see `Recurring`. */
   recurringId?: string
+  /** Loan it belongs to (lending, repayment or interest), see `Loan`. */
+  loanId?: string
   createdAt: number
   updatedAt: number
+}
+
+/**
+ * Money lent to someone. Only the terms live here; what was lent and what came back
+ * are transactions tagged with `loanId`, see `domain/loans.ts`.
+ */
+export interface Loan {
+  id: string
+  person: string
+  /** Amount lent, minor units. Fixed once created. */
+  principal: Minor
+  /** Account the money left from. */
+  accountId: string
+  /** Epoch ms of the day it was lent. */
+  lentDate: number
+  /** Expected return date (end of that day), if agreed. */
+  dueDate?: number
+  /** Total expected back. Exactly one of this or `rateBps` is set. */
+  expectedTotal?: Minor
+  /** Simple interest rate in basis points (100 = 1%) per `ratePer`. */
+  rateBps?: number
+  ratePer?: 'month' | 'year'
+  note?: string
+  /** Set when the user accepted the loan as repaid with less than expected. */
+  closedAt?: number
+  createdAt: number
 }
 
 export type RecurringFrequency = 'daily' | 'weekly' | 'monthly' | 'yearly'

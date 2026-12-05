@@ -1,18 +1,31 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useMemo } from 'react'
 import { balances, splitBalances, type BalanceSplit, type Period } from '@/domain/ledger'
-import type { Account, Budget, CaptureItem, Category, Recurring, Transaction } from '@/domain/types'
+import type { Account, Budget, CaptureItem, Category, Loan, Recurring, Transaction } from '@/domain/types'
 import { db } from './db'
 
 const EMPTY: never[] = []
 
-export function useAccounts(includeArchived = false): Account[] {
+/** The user's accounts, oldest first. The internal "Lent" account is left out unless `includeLoan`. */
+export function useAccounts(includeArchived = false, includeLoan = false): Account[] {
   return (
     useLiveQuery(
-      () => db.accounts.toArray().then((a) => a.filter((x) => includeArchived || !x.archived).sort((x, y) => x.createdAt - y.createdAt)),
-      [includeArchived],
+      () =>
+        db.accounts
+          .toArray()
+          .then((a) => a.filter((x) => (includeArchived || !x.archived) && (includeLoan || x.kind !== 'loan')).sort((x, y) => x.createdAt - y.createdAt)),
+      [includeArchived, includeLoan],
     ) ?? EMPTY
   )
+}
+
+export function useLoans(): Loan[] {
+  return useLiveQuery(() => db.loans.toArray(), []) ?? EMPTY
+}
+
+/** Every transaction that belongs to a loan (lending, repayments, interest), newest first. */
+export function useLoanTransactions(): Transaction[] {
+  return useLiveQuery(() => db.transactions.where('loanId').above('').toArray().then((t) => t.sort((a, b) => b.date - a.date)), []) ?? EMPTY
 }
 
 export function useRecurring(): Recurring[] {
@@ -29,7 +42,7 @@ export function useCategoryMap(): Map<string, Category> {
 }
 
 export function useAccountMap(): Map<string, Account> {
-  const accounts = useAccounts(true)
+  const accounts = useAccounts(true, true)
   return useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts])
 }
 
@@ -63,7 +76,7 @@ export function useCaptures(status?: CaptureItem['status'][]): CaptureItem[] {
 }
 
 export function useBalances(): { accounts: Account[]; byAccount: Map<string, number> } & BalanceSplit {
-  const accounts = useAccounts()
+  const accounts = useAccounts(false, true)
   const txs = useTransactions()
   return useMemo(() => {
     const byAccount = balances(accounts, txs)

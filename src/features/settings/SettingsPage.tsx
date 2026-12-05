@@ -166,6 +166,7 @@ export function SettingsPage() {
         <Card className="p-0">
           {[
             { to: '/recurring', label: 'Recurring' },
+            { to: '/loans', label: 'Loans' },
             { to: '/categories', label: 'Categories' },
             { to: '/capture', label: 'Inbox' },
           ].map((l) => (

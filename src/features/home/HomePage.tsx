@@ -12,7 +12,7 @@ import { BigAmount, Empty, inputClass } from '@/ui/primitives'
 
 export function HomePage() {
   const settings = useSettings()
-  const { total, available, savings, hasSavings } = useBalances()
+  const { total, available, savings, lent, hasSavings } = useBalances()
   const [month] = useState(() => monthPeriod(Date.now()))
   const monthTxs = useTransactions(month)
   const all = useTransactions()
@@ -71,6 +71,13 @@ export function HomePage() {
         <span className="block text-[44px] leading-tight font-bold tracking-tight">{MASK}</span>
       ) : (
         <BigAmount minor={total} currency={currency} className="block text-[44px] leading-tight" muted="text-muted" />
+      )}
+      {lent !== 0 && (
+        <Link to="/loans" className="mt-2 flex items-center gap-3 rounded-tile bg-surface py-3 pr-3 pl-5">
+          <span className="flex-1 text-[15px] text-muted">Lent</span>
+          <span className="text-[15px] font-bold tabular-nums">{hidden ? MASK : formatMoney(lent, currency)}</span>
+          <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden />
+        </Link>
       )}
 
       <div className="mt-6 grid grid-cols-3 gap-2.5">

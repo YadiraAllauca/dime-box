@@ -8,6 +8,8 @@ import { ScreenshotPage } from '@/features/screenshot/ScreenshotPage'
 import { VoicePage } from '@/features/voice/VoicePage'
 import { CategoriesPage } from '@/features/categories/CategoriesPage'
 import { HomePage } from '@/features/home/HomePage'
+import { LoanDetailPage } from '@/features/loans/LoanDetailPage'
+import { LoansPage } from '@/features/loans/LoansPage'
 import { RecurringPage } from '@/features/recurring/RecurringPage'
 import { ReportsPage } from '@/features/reports/ReportsPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
@@ -39,6 +41,8 @@ export const router = createBrowserRouter([
       { path: 'screenshot', element: <ScreenshotPage /> },
       { path: 'screenshot/:id', element: <ScreenshotPage /> },
       { path: 'recurring', element: <RecurringPage /> },
+      { path: 'loans', element: <LoansPage /> },
+      { path: 'loans/:id', element: <LoanDetailPage /> },
       { path: 'settings', element: <SettingsPage /> },
     ],
   },

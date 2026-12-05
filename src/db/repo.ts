@@ -1,5 +1,6 @@
+import { loanStatus, splitPayment } from '@/domain/loans'
 import { dueOccurrences } from '@/domain/recurring'
-import type { Account, Budget, CaptureItem, Category, Recurring, Transaction } from '@/domain/types'
+import type { Account, Budget, CaptureItem, Category, Loan, Recurring, Transaction } from '@/domain/types'
 import { db } from './db'
 
 type NewTransaction = Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'>
@@ -101,6 +102,134 @@ export async function runRecurring(now: number = Date.now()): Promise<number> {
   })
 }
 
+const LOAN_INTEREST_CATEGORY = 'Loan interest'
+const LOAN_TABLES = () => [db.loans, db.transactions, db.accounts, db.categories, db.settings]
+
+/** The internal account that holds money lent out; created the first time it is needed. */
+async function loanAccountId(): Promise<string> {
+  const existing = (await db.accounts.toArray()).find((a) => a.kind === 'loan')
+  if (existing) return existing.id
+  const currency = (await db.settings.get('baseCurrency'))?.value
+  const id = crypto.randomUUID()
+  await db.accounts.add({ id, name: 'Lent', kind: 'loan', currency: typeof currency === 'string' ? currency : 'USD', initialBalance: 0, archived: false, createdAt: Date.now() })
+  return id
+}
+
+async function loanInterestCategoryId(): Promise<string> {
+  const existing = (await db.categories.toArray()).find((c) => c.kind === 'income' && !c.archived && c.name === LOAN_INTEREST_CATEGORY)
+  if (existing) return existing.id
+  const id = crypto.randomUUID()
+  await db.categories.add({ id, name: LOAN_INTEREST_CATEGORY, kind: 'income', icon: 'trending-up', archived: false, createdAt: Date.now() })
+  return id
+}
+
+type LoanTerms = Pick<Loan, 'person' | 'dueDate' | 'expectedTotal' | 'rateBps' | 'ratePer' | 'note'>
+export type NewLoan = LoanTerms & Pick<Loan, 'principal' | 'accountId' | 'lentDate'>
+
+/** Checked terms, with exactly one of a total or a rate, and no empty optional fields. */
+function loanTerms(input: LoanTerms, principal: number, lentDate: number): LoanTerms {
+  const person = input.person.trim()
+  if (!person) throw new Error('Enter who you lent to')
+  if (input.dueDate !== undefined && input.dueDate < lentDate) throw new Error('The return date must be on or after the date you lent')
+  const byRate = input.rateBps !== undefined
+  if (byRate === (input.expectedTotal !== undefined)) throw new Error('Enter either the total you expect back or an interest rate')
+  if (byRate && (!Number.isSafeInteger(input.rateBps) || input.rateBps! < 0)) throw new Error('The interest rate must be zero or more')
+  if (!byRate && (!Number.isSafeInteger(input.expectedTotal) || input.expectedTotal! < principal)) throw new Error('The total you expect back must be at least the amount lent')
+  const note = input.note?.trim()
+  return {
+    person,
+    ...(input.dueDate !== undefined ? { dueDate: input.dueDate } : {}),
+    ...(byRate ? { rateBps: input.rateBps!, ratePer: input.ratePer ?? 'month' } : { expectedTotal: input.expectedTotal! }),
+    ...(note ? { note } : {}),
+  }
+}
+
+/** Record money lent: the loan and the transfer that takes it out of the source account. */
+export async function addLoan(input: NewLoan): Promise<string> {
+  return db.transaction('rw', LOAN_TABLES(), async () => {
+    if (!Number.isSafeInteger(input.principal) || input.principal <= 0) throw new Error('Amount must be greater than zero')
+    const terms = loanTerms(input, input.principal, input.lentDate)
+    const source = await db.accounts.get(input.accountId)
+    if (!source || source.kind === 'loan') throw new Error('Pick the account the money leaves from')
+    const lent = await loanAccountId()
+    const now = Date.now()
+    const id = crypto.randomUUID()
+    await db.loans.add({ ...terms, id, principal: input.principal, accountId: source.id, lentDate: input.lentDate, createdAt: now })
+    await db.transactions.add({
+      id: crypto.randomUUID(),
+      type: 'transfer',
+      amount: input.principal,
+      accountId: source.id,
+      toAccountId: lent,
+      date: input.lentDate,
+      note: `Lent to ${terms.person}`,
+      source: 'manual',
+      loanId: id,
+      createdAt: now,
+      updatedAt: now,
+    })
+    return id
+  })
+}
+
+/** Change a loan's terms. The amount, account and date lent stay as they are. */
+export async function updateLoan(id: string, input: LoanTerms): Promise<void> {
+  const current = await db.loans.get(id)
+  if (!current) throw new Error('Loan not found')
+  const { id: _id, principal, accountId, lentDate, createdAt, closedAt } = current
+  await db.loans.put({ ...loanTerms(input, principal, lentDate), id, principal, accountId, lentDate, createdAt, ...(closedAt !== undefined ? { closedAt } : {}) })
+}
+
+/**
+ * Record a repayment into `accountId`. It returns the amount lent first (a transfer back);
+ * anything beyond that is interest (an income).
+ */
+export async function addLoanPayment(loanId: string, payment: { amount: number; accountId: string; date: number }): Promise<void> {
+  await db.transaction('rw', LOAN_TABLES(), async () => {
+    if (!Number.isSafeInteger(payment.amount) || payment.amount <= 0) throw new Error('Amount must be greater than zero')
+    const loan = await db.loans.get(loanId)
+    if (!loan) throw new Error('Loan not found')
+    const into = await db.accounts.get(payment.accountId)
+    if (!into || into.kind === 'loan') throw new Error('Pick the account the money arrives in')
+    const txs = await db.transactions.where('loanId').equals(loanId).toArray()
+    const { principal, interest } = splitPayment(payment.amount, loanStatus(loan, txs, payment.date).outstanding)
+    const now = Date.now()
+    const base = { date: payment.date, source: 'manual' as const, loanId, createdAt: now, updatedAt: now }
+    if (principal > 0) {
+      await db.transactions.add({ ...base, id: crypto.randomUUID(), type: 'transfer', amount: principal, accountId: await loanAccountId(), toAccountId: into.id, note: `${loan.person} paid back` })
+    }
+    if (interest > 0) {
+      await db.transactions.add({ ...base, id: crypto.randomUUID(), type: 'income', amount: interest, accountId: into.id, categoryId: await loanInterestCategoryId(), payee: loan.person, note: `Interest from ${loan.person}` })
+    }
+  })
+}
+
+/** Accept a loan as repaid with less than expected. Only once the amount lent is fully back. */
+export async function closeLoan(id: string, now: number = Date.now()): Promise<void> {
+  await db.transaction('rw', [db.loans, db.transactions], async () => {
+    const loan = await db.loans.get(id)
+    if (!loan) throw new Error('Loan not found')
+    const txs = await db.transactions.where('loanId').equals(id).toArray()
+    if (loanStatus(loan, txs, now).outstanding > 0) throw new Error('The amount lent has not fully come back yet')
+    await db.loans.put({ ...loan, closedAt: now })
+  })
+}
+
+export async function reopenLoan(id: string): Promise<void> {
+  const loan = await db.loans.get(id)
+  if (!loan) return
+  const { closedAt: _closed, ...rest } = loan
+  await db.loans.put(rest)
+}
+
+/** Delete a loan and all its movements, as if it had not been lent. */
+export async function deleteLoan(id: string): Promise<void> {
+  await db.transaction('rw', [db.loans, db.transactions], async () => {
+    await db.transactions.where('loanId').equals(id).delete()
+    await db.loans.delete(id)
+  })
+}
+
 export async function saveAccount(input: Omit<Account, 'id' | 'createdAt'> & { id?: string }): Promise<string> {
   const id = input.id ?? crypto.randomUUID()
   const existing = input.id ? await db.accounts.get(input.id) : undefined
@@ -115,8 +244,11 @@ export type DeleteAccountMode = { kind: 'move'; toAccountId: string } | { kind: 
  * deleted with it. Transfers that would become self-transfers after a move are removed.
  */
 export async function deleteAccount(id: string, mode: DeleteAccountMode): Promise<void> {
-  await db.transaction('rw', [db.accounts, db.transactions, db.settings, db.recurring], async () => {
-    if ((await db.accounts.count()) <= 1) throw new Error('Keep at least one account. Add another one first.')
+  await db.transaction('rw', [db.accounts, db.transactions, db.settings, db.recurring, db.loans], async () => {
+    const all = await db.accounts.toArray()
+    if (all.find((a) => a.id === id)?.kind === 'loan') throw new Error("This account holds your loans and can't be deleted.")
+    // The internal "Lent" account doesn't count as one of the user's accounts.
+    if (all.filter((a) => a.kind !== 'loan').length <= 1) throw new Error('Keep at least one account. Add another one first.')
     if (mode.kind === 'move' && (mode.toAccountId === id || !(await db.accounts.get(mode.toAccountId)))) {
       throw new Error('Pick another account to move the transactions to.')
     }
@@ -137,6 +269,13 @@ export async function deleteAccount(id: string, mode: DeleteAccountMode): Promis
       await db.transactions.bulkDelete(selfTransfers.map((t) => t.id))
       await db.transactions.bulkPut(moved.filter((t) => !selfTransfers.includes(t)))
     }
+
+    // Loans made from this account follow the same choice: gone with all their movements, or moved.
+    const loans = (await db.loans.toArray()).filter((l) => l.accountId === id)
+    if (mode.kind === 'delete') {
+      for (const l of loans) await db.transactions.where('loanId').equals(l.id).delete()
+      await db.loans.bulkDelete(loans.map((l) => l.id))
+    } else await db.loans.bulkPut(loans.map((l) => ({ ...l, accountId: mode.toAccountId })))
 
     // Schedules follow the same choice as the transactions.
     const schedules = (await db.recurring.toArray()).filter((r) => r.accountId === id || r.toAccountId === id)

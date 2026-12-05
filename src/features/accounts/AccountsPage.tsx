@@ -9,7 +9,9 @@ import { ACCOUNT_KINDS } from './accountKinds'
 
 export function AccountsPage() {
   const { baseCurrency } = useSettings()
-  const { accounts, byAccount, total, available, savings, hasSavings } = useBalances()
+  const { accounts: allAccounts, byAccount, total, available, savings, lent, hasSavings } = useBalances()
+  // The internal "Lent" account is shown as its own row that opens Loans, not as an account.
+  const accounts = allAccounts.filter((a) => a.kind !== 'loan')
   const spendable = accounts.filter((a) => a.kind !== 'savings')
   const saved = accounts.filter((a) => a.kind === 'savings')
 
@@ -23,16 +25,20 @@ export function AccountsPage() {
           </p>
           <p className="mt-6 text-sm text-ink/70">Total balance</p>
           <BigAmount minor={total} currency={baseCurrency} className="text-[40px] leading-tight" muted="text-ink/45" />
-          {hasSavings && (
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <div className="rounded-tile bg-surface/70 px-4 py-3">
-                <p className="text-xs text-ink/70">Available</p>
-                <p className="font-bold tabular-nums">{formatMoney(available, baseCurrency)}</p>
-              </div>
-              <div className="rounded-tile bg-surface/70 px-4 py-3">
-                <p className="text-xs text-ink/70">Savings</p>
-                <p className="font-bold tabular-nums">{formatMoney(savings, baseCurrency)}</p>
-              </div>
+          {(hasSavings || lent !== 0) && (
+            <div className="mt-4 flex gap-2">
+              {[
+                { label: 'Available', value: available, show: true },
+                { label: 'Savings', value: savings, show: hasSavings },
+                { label: 'Lent', value: lent, show: lent !== 0 },
+              ]
+                .filter((g) => g.show)
+                .map((g) => (
+                  <div key={g.label} className="min-w-0 flex-1 rounded-tile bg-surface/70 px-3 py-3">
+                    <p className="text-xs text-ink/70">{g.label}</p>
+                    <p className="truncate text-[15px] font-bold tabular-nums">{formatMoney(g.value, baseCurrency)}</p>
+                  </div>
+                ))}
             </div>
           )}
         </div>
@@ -65,6 +71,15 @@ export function AccountsPage() {
       ) : (
         <AccountList accounts={accounts} byAccount={byAccount} />
       )}
+
+      <Link to="/loans" className="mt-4 flex items-center gap-4 rounded-card bg-surface px-4 py-4">
+        <IconTile icon="trending-up" tone="gain" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[17px] font-medium">Loans</span>
+          <span className="block text-sm text-muted">Money you lent and expect back</span>
+        </span>
+        <span className="font-bold tabular-nums">{formatMoney(lent, baseCurrency)}</span>
+      </Link>
     </Screen>
   )
 }

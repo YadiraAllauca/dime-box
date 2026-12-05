@@ -20,15 +20,18 @@ export function TransactionRow({
   toAccount?: Account | undefined
   currency: string
 }) {
-  const title =
-    tx.type === 'transfer'
+  // Loan movements are named by their note ("Lent to Juan") and open the loan, not the editor.
+  const loanMove = tx.loanId !== undefined && tx.type === 'transfer'
+  const title = loanMove
+    ? (tx.note ?? 'Loan')
+    : tx.type === 'transfer'
       ? `${account?.name ?? '?'} → ${toAccount?.name ?? '?'}`
       : tx.payee || category?.name || (tx.type === 'income' ? 'Income' : 'Expense')
-  const subtitle = tx.type === 'transfer' ? 'Transfer' : tx.payee ? category?.name : account?.name
+  const subtitle = loanMove ? (account?.kind === 'loan' ? toAccount?.name : account?.name) : tx.type === 'transfer' ? 'Transfer' : tx.payee ? category?.name : account?.name
   const signed = tx.type === 'expense' ? -tx.amount : tx.amount
 
   return (
-    <Link to={`/transactions/${tx.id}`} className="flex items-center gap-4 border-b border-line py-4 last:border-b-0">
+    <Link to={tx.loanId ? `/loans/${tx.loanId}` : `/transactions/${tx.id}`} className="flex items-center gap-4 border-b border-line py-4 last:border-b-0">
       {tx.type === 'transfer' ? <IconTile icon="transfer" tone="chip" /> : <IconTile icon={category?.icon} fill={categoryFill(category)} />}
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5 text-[17px] font-medium">

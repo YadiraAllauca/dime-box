@@ -69,27 +69,31 @@ export function filterTransactions<T extends Pick<Transaction, 'type' | 'payee' 
 }
 
 export interface BalanceSplit {
-  /** Spendable money: every account except savings (cards included, so debt lowers it). */
+  /** Spendable money: every account except savings and lent money (cards included, so debt lowers it). */
   available: Minor
   /** Money set aside in savings accounts. */
   savings: Minor
+  /** Money lent to others that hasn't come back yet. */
+  lent: Minor
   total: Minor
   hasSavings: boolean
 }
 
-/** Splits account balances into available and savings money, by account kind. */
+/** Splits account balances into available, savings and lent money, by account kind. */
 export function splitBalances(accounts: readonly Pick<Account, 'id' | 'kind'>[], byAccount: ReadonlyMap<string, Minor>): BalanceSplit {
   let available = 0
   let savings = 0
+  let lent = 0
   let hasSavings = false
   for (const a of accounts) {
     const v = byAccount.get(a.id) ?? 0
     if (a.kind === 'savings') {
       savings += v
       hasSavings = true
-    } else available += v
+    } else if (a.kind === 'loan') lent += v
+    else available += v
   }
-  return { available, savings, total: available + savings, hasSavings }
+  return { available, savings, lent, total: available + savings + lent, hasSavings }
 }
 
 export interface Totals {

@@ -1,6 +1,8 @@
 import type { Transaction } from '@/domain/types'
 import { db } from './db'
-import { deleteAccount, deleteRecurring, runRecurring, saveAccount, saveRecurring } from './repo'
+import { balances, splitBalances, totals } from '@/domain/ledger'
+import { loanStatus } from '@/domain/loans'
+import { addLoan, addLoanPayment, closeLoan, deleteAccount, deleteLoan, deleteRecurring, runRecurring, saveAccount, saveRecurring, updateLoan } from './repo'
 import { getSettings, setSetting } from './settings'
 
 const tx = (p: Partial<Transaction> & Pick<Transaction, 'id' | 'type' | 'accountId'>): Transaction => ({
@@ -135,5 +137,84 @@ describe('recurring schedules', () => {
     await deleteAccount(visa, { kind: 'delete' })
     expect(await db.recurring.count()).toBe(0)
     expect(await db.accounts.get(cash)).toBeDefined()
+  })
+})
+
+describe('loans', () => {
+  const day = (m: number, d: number) => new Date(2026, m - 1, d, 12).getTime()
+  const split = async () => splitBalances(await db.accounts.toArray(), balances(await db.accounts.toArray(), await db.transactions.toArray()))
+  const status = async (id: string, now = day(6, 1)) => loanStatus((await db.loans.get(id))!, await db.transactions.where('loanId').equals(id).toArray(), now)
+
+  async function fresh() {
+    const ids = await setup()
+    await db.transactions.clear()
+    await db.accounts.update(ids.cash, { initialBalance: 100_000 })
+    return ids
+  }
+
+  it('moves lent money out of available without spending it, and back with interest', async () => {
+    const { cash, visa } = await fresh()
+    const id = await addLoan({ person: ' Juan ', principal: 50_000, accountId: cash, lentDate: day(1, 5), expectedTotal: 55_000, dueDate: day(3, 5) })
+    expect(await split()).toMatchObject({ available: 50_000, lent: 50_000, total: 100_000 })
+    expect(totals(await db.transactions.toArray())).toEqual({ income: 0, expense: 0, net: 0 })
+    expect((await db.loans.get(id))?.person).toBe('Juan')
+
+    await addLoanPayment(id, { amount: 20_000, accountId: visa, date: day(2, 1) })
+    expect(await split()).toMatchObject({ available: 70_000, lent: 30_000, total: 100_000 })
+    expect(await status(id)).toMatchObject({ outstanding: 30_000, remaining: 35_000, state: 'overdue' })
+
+    await addLoanPayment(id, { amount: 35_000, accountId: cash, date: day(3, 1) })
+    expect(await split()).toMatchObject({ available: 105_000, lent: 0, total: 105_000 })
+    expect(totals(await db.transactions.toArray())).toEqual({ income: 5_000, expense: 0, net: 5_000 })
+    expect(await status(id)).toMatchObject({ interestReceived: 5_000, state: 'repaid' })
+    const interest = (await db.transactions.toArray()).find((t) => t.type === 'income')!
+    expect((await db.categories.get(interest.categoryId!))?.name).toBe('Loan interest')
+    expect((await db.accounts.toArray()).filter((a) => a.kind === 'loan')).toHaveLength(1)
+  })
+
+  it('validates the terms', async () => {
+    const { cash } = await fresh()
+    const base = { person: 'Ana', principal: 50_000, accountId: cash, lentDate: day(1, 5) }
+    await expect(addLoan({ ...base, expectedTotal: 40_000 })).rejects.toThrow('at least the amount lent')
+    await expect(addLoan(base)).rejects.toThrow('either the total')
+    await expect(addLoan({ ...base, expectedTotal: 55_000, rateBps: 500 })).rejects.toThrow('either the total')
+    await expect(addLoan({ ...base, person: ' ', expectedTotal: 55_000 })).rejects.toThrow('who you lent to')
+    await expect(addLoan({ ...base, expectedTotal: 55_000, dueDate: day(1, 1) })).rejects.toThrow('return date')
+    expect(await db.loans.count()).toBe(0)
+    expect(await db.transactions.count()).toBe(0)
+  })
+
+  it('edits terms, accepts less interest, and deletes cleanly', async () => {
+    const { cash } = await fresh()
+    const id = await addLoan({ person: 'Ana', principal: 50_000, accountId: cash, lentDate: day(1, 5), expectedTotal: 55_000 })
+    await updateLoan(id, { person: 'Ana M', rateBps: 500, ratePer: 'month', dueDate: day(4, 5) })
+    expect(await db.loans.get(id)).toMatchObject({ person: 'Ana M', principal: 50_000, rateBps: 500 })
+    expect(await db.loans.get(id)).not.toHaveProperty('expectedTotal')
+    expect(await status(id, day(2, 1))).toMatchObject({ expectedTotal: 57_500 })
+
+    await expect(closeLoan(id)).rejects.toThrow('not fully come back')
+    await addLoanPayment(id, { amount: 51_000, accountId: cash, date: day(3, 1) })
+    await closeLoan(id, day(3, 2))
+    expect(await status(id)).toMatchObject({ state: 'repaid', gain: 1_000 })
+
+    await deleteLoan(id)
+    expect(await db.transactions.count()).toBe(0)
+    expect(await split()).toMatchObject({ available: 100_000, lent: 0 })
+  })
+
+  it('protects the internal account and follows the source account when it is deleted', async () => {
+    const { old, visa, cash } = await fresh()
+    const kept = await addLoan({ person: 'Ana', principal: 10_000, accountId: old, lentDate: day(1, 5), expectedTotal: 10_000 })
+    const lent = (await db.accounts.toArray()).find((a) => a.kind === 'loan')!
+    await expect(deleteAccount(lent.id, { kind: 'delete' })).rejects.toThrow('holds your loans')
+
+    await deleteAccount(old, { kind: 'move', toAccountId: visa })
+    expect((await db.loans.get(kept))?.accountId).toBe(visa)
+    expect(await status(kept)).toMatchObject({ outstanding: 10_000 })
+
+    await deleteAccount(visa, { kind: 'delete' })
+    expect(await db.loans.count()).toBe(0)
+    expect(await db.transactions.count()).toBe(0)
+    await expect(deleteAccount(cash, { kind: 'delete' })).rejects.toThrow('Keep at least one account')
   })
 })

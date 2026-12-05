@@ -112,7 +112,8 @@ async function runClassification(id: string): Promise<void> {
   const [settings, categories, accounts] = await Promise.all([
     getSettings(),
     db.categories.toArray(),
-    db.accounts.toArray(),
+    // The internal "Lent" account is never offered to Claude or used for captures.
+    db.accounts.toArray().then((all) => all.filter((a) => a.kind !== 'loan')),
   ])
   const env: Env = { settings, categories, accounts }
   const ctx = {
