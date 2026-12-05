@@ -4,6 +4,7 @@ import { format } from 'date-fns'
 import { z } from 'zod'
 import { parseAmount } from '@/domain/money'
 import type { Account, CaptureImage, CaptureSuggestion, Category } from '@/domain/types'
+import { AiNotConfiguredError } from './errors'
 
 /**
  * What Claude must return. Kept small and flat: only the fields needed to
@@ -59,11 +60,7 @@ Rules:
 - Do not guess amounts. A movement without an amount is not a transaction.
 - Resolve relative dates ("yesterday", "on Monday") and dates without a year against today's date.`
 
-export class AiNotConfiguredError extends Error {
-  constructor() {
-    super('Add your Anthropic API key in Settings → AI to enable automatic classification.')
-  }
-}
+export { AiNotConfiguredError }
 
 function setup(ctx: ClassifyContext) {
   if (!ctx.apiKey) throw new AiNotConfiguredError()

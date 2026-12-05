@@ -1,5 +1,5 @@
 import { Dexie, type EntityTable } from 'dexie'
-import type { Account, Budget, CaptureItem, Category, Loan, Recurring, SettingRow, TempBudget, Transaction } from '@/domain/types'
+import type { Account, Budget, CaptureItem, Category, Debt, Goal, Loan, Recurring, SettingRow, TempBudget, Transaction } from '@/domain/types'
 import { defaultCategories } from './seed'
 
 export class DimeBoxDB extends Dexie {
@@ -12,6 +12,8 @@ export class DimeBoxDB extends Dexie {
   recurring!: EntityTable<Recurring, 'id'>
   loans!: EntityTable<Loan, 'id'>
   tempBudgets!: EntityTable<TempBudget, 'id'>
+  debts!: EntityTable<Debt, 'id'>
+  goals!: EntityTable<Goal, 'id'>
 
   constructor(name = 'dime-box') {
     super(name)
@@ -42,6 +44,17 @@ export class DimeBoxDB extends Dexie {
         tempBudgets: 'id',
         transactions: 'id, date, type, accountId, toAccountId, categoryId, [type+date], loanId, tempBudgetId',
       })
+      .upgrade(() => {})
+    // v5: debts, and an index to find a debt's payments. Existing rows need no change.
+    this.version(5)
+      .stores({
+        debts: 'id',
+        transactions: 'id, date, type, accountId, toAccountId, categoryId, [type+date], loanId, tempBudgetId, debtId',
+      })
+      .upgrade(() => {})
+    // v6: savings goals. A new table only.
+    this.version(6)
+      .stores({ goals: 'id' })
       .upgrade(() => {})
 
     this.on('populate', (tx) => {

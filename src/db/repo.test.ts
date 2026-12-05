@@ -2,7 +2,7 @@ import type { Transaction } from '@/domain/types'
 import { db } from './db'
 import { balances, splitBalances, totals } from '@/domain/ledger'
 import { loanStatus } from '@/domain/loans'
-import { addLoan, addLoanPayment, addTransaction, closeLoan, deleteAccount, deleteLoan, deleteRecurring, deleteTempBudget, runRecurring, saveAccount, saveRecurring, saveTempBudget, updateLoan, updateTransaction } from './repo'
+import { addDebtPayment, addLoan, addLoanPayment, addTransaction, closeLoan, deleteAccount, deleteDebt, deleteLoan, deleteRecurring, deleteTempBudget, deleteTransaction, runRecurring, saveAccount, saveDebt, saveGoal, saveRecurring, saveTempBudget, updateLoan, updateTransaction } from './repo'
 import { getSettings, setSetting } from './settings'
 
 const tx = (p: Partial<Transaction> & Pick<Transaction, 'id' | 'type' | 'accountId'>): Transaction => ({
@@ -272,5 +272,60 @@ describe('temporary budgets', () => {
     await deleteTempBudget(trip)
     expect(await db.tempBudgets.get(trip)).toBeUndefined()
     expect(await db.transactions.get(id)).not.toHaveProperty('tempBudgetId')
+  })
+})
+
+describe('debts', () => {
+  const dec = (d: number, h = 12) => new Date(2026, 11, d, h).getTime()
+  const bank = { lender: 'Bank', balance: 100_000, startDate: dec(1), installment: 40_000, paymentDay: 5 }
+
+  it('records payments as expenses in "Debt payments" and marks the debt paid off', async () => {
+    const { cash } = await setup()
+    const id = await saveDebt(bank, dec(1))
+    await addDebtPayment(id, { amount: 40_000, accountId: cash, date: dec(5) })
+    const [payment] = await db.transactions.where('debtId').equals(id).toArray()
+    const category = await db.categories.get(payment!.categoryId!)
+    expect([payment!.type, payment!.payee, category?.name]).toEqual(['expense', 'Bank', 'Debt payments'])
+    await addDebtPayment(id, { amount: 60_000, accountId: cash, date: dec(6) })
+    expect((await db.debts.get(id))?.paidOffAt).toBe(dec(6))
+    // Deleting the last payment opens it again.
+    const last = (await db.transactions.where('debtId').equals(id).toArray()).find((t) => t.amount === 60_000)!
+    await deleteTransaction(last.id)
+    expect((await db.debts.get(id))?.paidOffAt).toBeUndefined()
+  })
+
+  it('pays automatically each month and stops once nothing is owed', async () => {
+    const { cash } = await setup()
+    const id = await saveDebt({ ...bank, autoPayAccountId: cash }, dec(1))
+    const schedule = (await db.recurring.toArray()).find((r) => r.debtId === id)!
+    expect([schedule.amount, new Date(schedule.startDate).getDate()]).toEqual([40_000, 5])
+    // Months later: three payments are due, but only what is owed gets paid.
+    await runRecurring(new Date(2027, 3, 1).getTime())
+    const payments = await db.transactions.where('debtId').equals(id).toArray()
+    expect(payments.map((p) => p.amount).sort((a, b) => b - a)).toEqual([40_000, 40_000, 20_000])
+    expect((await db.debts.get(id))?.paidOffAt).toBeDefined()
+    expect((await db.recurring.toArray()).some((r) => r.debtId === id)).toBe(false)
+  })
+
+  it('validates terms, and deleting keeps the payments as plain expenses', async () => {
+    const { cash } = await setup()
+    await expect(saveDebt({ ...bank, lender: ' ' })).rejects.toThrow(/who you owe/)
+    await expect(saveDebt({ ...bank, paymentDay: 31 })).rejects.toThrow(/between 1 and 28/)
+    await expect(saveDebt({ ...bank, installment: undefined, autoPayAccountId: cash })).rejects.toThrow(/monthly payment/)
+    const id = await saveDebt({ ...bank, autoPayAccountId: cash }, dec(1))
+    await addDebtPayment(id, { amount: 10_000, accountId: cash, date: dec(2) })
+    await deleteDebt(id)
+    expect(await db.debts.count()).toBe(0)
+    expect(await db.transactions.filter((t) => t.amount === 10_000 && t.payee === 'Bank').first()).not.toHaveProperty('debtId')
+    expect((await db.recurring.toArray()).some((r) => r.debtId === id)).toBe(false)
+  })
+})
+
+describe('goals', () => {
+  it('saves trimmed goals and rejects bad targets', async () => {
+    await setup()
+    const id = await saveGoal({ name: ' Trip ', target: 300_000 })
+    expect(await db.goals.get(id)).toMatchObject({ name: 'Trip', target: 300_000 })
+    await expect(saveGoal({ name: 'House', target: 0 })).rejects.toThrow(/above zero/)
   })
 })

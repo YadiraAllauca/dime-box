@@ -54,6 +54,8 @@ export interface Transaction {
   loanId?: string
   /** Temporary budget it counts toward; expenses only, see `TempBudget`. */
   tempBudgetId?: string
+  /** Debt this expense pays, see `Debt`. */
+  debtId?: string
   createdAt: number
   updatedAt: number
 }
@@ -105,6 +107,43 @@ export interface Recurring {
   endDate?: number
   /** How many occurrences have been created so far. */
   generated: number
+  /** Debt each occurrence pays; set for a debt's automatic monthly payment. */
+  debtId?: string
+  createdAt: number
+}
+
+/**
+ * Money the owner owes. Payments are expenses tagged with `debtId`; what is still owed
+ * comes from them, see `domain/debts.ts`.
+ */
+export interface Debt {
+  id: string
+  lender: string
+  /** Amount owed on `startDate`, minor units. */
+  balance: Minor
+  /** Epoch ms (noon local) of the day `balance` was owed. Payments before it don't count. */
+  startDate: number
+  /** Usual monthly payment, if there is one. */
+  installment?: Minor
+  /** Day of the month the payment is due, 1–28. */
+  paymentDay?: number
+  /** Yearly interest rate in basis points (1200 = 12%). */
+  rateBps?: number
+  note?: string
+  /** Set when what is owed reached zero. */
+  paidOffAt?: number
+  createdAt: number
+}
+
+/** Something to save for. Progress is the balance of `accountId`, see `domain/insights.ts`. */
+export interface Goal {
+  id: string
+  name: string
+  target: Minor
+  /** End of the day it should be reached by, if any. */
+  targetDate?: number
+  /** Account where the money for it is kept. */
+  accountId?: string
   createdAt: number
 }
 

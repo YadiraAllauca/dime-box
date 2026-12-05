@@ -1,7 +1,7 @@
 import { clsx } from 'clsx'
 import { format } from 'date-fns'
 import { CalendarRange, ChevronRight, CircleAlert, Plus, Repeat, TriangleAlert, X } from 'lucide-react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useBudgets, useCategoryMap } from '@/db/hooks'
 import { saveBudget } from '@/db/repo'
@@ -11,20 +11,68 @@ import { formatMoney, parseAmount } from '@/domain/money'
 import type { Budget } from '@/domain/types'
 import { CategoryPicker } from '@/features/transactions/CategoryPicker'
 import { categoryFill } from '@/ui/categoryColors'
-import { BigAmount, Button, Field, IconButton, IconTile, inputClass, Screen } from '@/ui/primitives'
+import { BigAmount, Button, Field, IconButton, IconTile, inputClass, Screen, Segmented } from '@/ui/primitives'
+import { PlanView } from '@/features/goals/PlanPage'
 import { splitTempBudgets } from '@/domain/tempBudgets'
 import { STATUS_LABEL } from './statusLabels'
 import { TempBudgetCard } from './TempBudgetCard'
 import { TempBudgetForm } from './TempBudgetForm'
 import { useBudgetProgress, useTempBudgetProgress } from './useBudgetProgress'
 
+const VIEWS = [
+  { value: 'budgets', label: 'Budgets' },
+  { value: 'plan', label: 'Goals & plan' },
+] as const
+
+type AddFlow = 'choose' | 'category' | 'temp' | undefined
+
+/** The Budgets tab: spending limits, and the goals and plan view next to them. */
 export function BudgetsPage() {
+  const [params, setParams] = useSearchParams()
+  const view = params.get('view') === 'plan' ? 'plan' : 'budgets'
+  /** What the add flow shows: the kind chooser, or one of the two forms. Lives here because the header's + drives it. */
+  const [adding, setAdding] = useState<AddFlow>()
+  const categoryCount = useBudgetProgress().length
+  const tempCount = useTempBudgetProgress().length
+  const hasBudgets = categoryCount > 0 || tempCount > 0
+
+  let action
+  if (view === 'budgets' && adding) {
+    action = (
+      <IconButton label="Cancel" onClick={() => setAdding(undefined)}>
+        <X className="size-5" />
+      </IconButton>
+    )
+  } else if (view === 'budgets' && hasBudgets) {
+    // With no budgets the chooser is already on screen, so there's nothing for + to open.
+    action = (
+      <IconButton label="New budget" onClick={() => setAdding('choose')}>
+        <Plus className="size-5" />
+      </IconButton>
+    )
+  }
+
+  return (
+    <Screen title="Budgets" action={action}>
+      <Segmented
+        label="Budgets view"
+        value={view}
+        options={VIEWS}
+        onChange={(v) => {
+          setAdding(undefined)
+          setParams(v === 'plan' ? { view: 'plan' } : {}, { replace: true })
+        }}
+      />
+      <div className="mt-5">{view === 'plan' ? <PlanView /> : <BudgetsView adding={adding} setAdding={setAdding} />}</div>
+    </Screen>
+  )
+}
+
+function BudgetsView({ adding, setAdding }: { adding: AddFlow; setAdding: (v: AddFlow) => void }) {
   const { baseCurrency } = useSettings()
   const budgets = useBudgets()
   const categoryMap = useCategoryMap()
   const rows = useBudgetProgress()
-  /** What the add flow shows: the kind chooser, or one of the two forms. */
-  const [adding, setAdding] = useState<'choose' | 'category' | 'temp'>()
   const [monthLabel] = useState(() => format(Date.now(), 'MMMM'))
   const [now] = useState(() => Date.now())
   const temp = splitTempBudgets(useTempBudgetProgress(), now, (p) => p.budget)
@@ -36,26 +84,14 @@ export function BudgetsPage() {
   const over = rows.filter((p) => p.status === 'over').length
   const warning = rows.filter((p) => p.status === 'warning').length
   const nothingYet = rows.length === 0 && temp.current.length === 0 && temp.finished.length === 0
+  // The total only says something new when there are several monthly budgets to add up.
+  const showSummary = monthly.length >= 2
   const done = () => setAdding(undefined)
 
   return (
-    <Screen
-      title="Budgets"
-      action={
-        adding ? (
-          <IconButton label="Cancel" onClick={done}>
-            <X className="size-5" />
-          </IconButton>
-        ) : nothingYet ? undefined : (
-          // With no budgets the chooser is already on screen, so there's nothing for + to open.
-          <IconButton label="New budget" onClick={() => setAdding('choose')}>
-            <Plus className="size-5" />
-          </IconButton>
-        )
-      }
-    >
-      {monthly.length > 0 && (
-        <section className="rounded-card bg-accent-soft p-5" aria-label="This month">
+    <>
+      {showSummary && (
+        <section className="mb-4 rounded-card bg-accent-soft p-5" aria-label="This month">
           <p className="text-sm text-ink/70">{monthLabel} budgets</p>
           <BigAmount minor={limit - spent} currency={baseCurrency} className="block text-[36px] leading-tight" muted="text-ink/45" />
           <p className="text-sm text-ink/70">
@@ -74,15 +110,15 @@ export function BudgetsPage() {
       )}
 
       {(adding === 'choose' || (nothingYet && !adding)) && (
-        <KindChooser title={nothingYet ? 'Set your first budget' : 'New budget'} onPick={setAdding} className={monthly.length > 0 ? 'mt-4' : undefined} />
+        <KindChooser title={nothingYet ? 'Set your first budget' : 'New budget'} onPick={setAdding} />
       )}
       {adding === 'category' && (
-        <div className="mt-4">
+        <div>
           <BudgetForm budgeted={budgeted} onDone={done} currency={baseCurrency} />
         </div>
       )}
       {adding === 'temp' && (
-        <div className="mt-4">
+        <div>
           <TempBudgetForm currency={baseCurrency} onDone={done} />
         </div>
       )}
@@ -117,7 +153,7 @@ export function BudgetsPage() {
           ))}
         </Section>
       )}
-    </Screen>
+    </>
   )
 }
 

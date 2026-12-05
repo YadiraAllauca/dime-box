@@ -17,6 +17,9 @@ import { SettingsPage } from '@/features/settings/SettingsPage'
 import { AccountDetailPage } from '@/features/accounts/AccountDetailPage'
 import { BudgetDetailPage } from '@/features/budgets/BudgetDetailPage'
 import { TempBudgetDetailPage } from '@/features/budgets/TempBudgetDetailPage'
+import { DebtDetailPage } from '@/features/debts/DebtDetailPage'
+import { DebtsPage } from '@/features/debts/DebtsPage'
+import { PlanPage } from '@/features/goals/PlanPage'
 import { TransactionEditor } from '@/features/transactions/TransactionEditor'
 import { Layout } from './Layout'
 
@@ -45,6 +48,9 @@ export const router = createBrowserRouter([
       { path: 'screenshot/:id', element: <ScreenshotPage /> },
       { path: 'recurring', element: <RecurringPage /> },
       { path: 'loans', element: <LoansPage /> },
+      { path: 'debts', element: <DebtsPage /> },
+      { path: 'debts/:id', element: <DebtDetailPage /> },
+      { path: 'plan', element: <PlanPage /> },
       { path: 'loans/:id', element: <LoanDetailPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'settings/import', element: <ImportCsvPage /> },

@@ -1,7 +1,8 @@
 import { loanStatus, splitPayment } from '@/domain/loans'
+import { debtStatus, monthlyInterest, nextPaymentDate } from '@/domain/debts'
 import { dueOccurrences } from '@/domain/recurring'
 import { isFinished, linkProblem } from '@/domain/tempBudgets'
-import type { Account, Budget, CaptureItem, Category, Loan, Recurring, TempBudget, Transaction } from '@/domain/types'
+import type { Account, Budget, CaptureItem, Category, Debt, Goal, Loan, Recurring, TempBudget, Transaction } from '@/domain/types'
 import { db } from './db'
 
 type NewTransaction = Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'>
@@ -22,6 +23,7 @@ export async function updateTransaction(id: string, patch: Partial<NewTransactio
   const next = { ...current, ...patch, updatedAt: now }
   validateTransaction(next)
   await db.transactions.put(await withTempBudget(next, current.tempBudgetId, now))
+  if (current.debtId) await refreshDebt(current.debtId)
 }
 
 /** Only expenses carry a temporary budget link, and only one `linkProblem` accepts. */
@@ -34,7 +36,9 @@ async function withTempBudget(t: Transaction, previousId: string | undefined, no
 }
 
 export async function deleteTransaction(id: string): Promise<void> {
+  const current = await db.transactions.get(id)
   await db.transactions.delete(id)
+  if (current?.debtId) await refreshDebt(current.debtId)
 }
 
 function validateTransaction(t: Pick<NewTransaction, 'type' | 'amount' | 'accountId' | 'toAccountId'>): void {
@@ -85,13 +89,17 @@ export async function deleteRecurring(id: string): Promise<void> {
  * Returns how many were created.
  */
 export async function runRecurring(now: number = Date.now()): Promise<number> {
-  return db.transaction('rw', [db.recurring, db.transactions, db.accounts], async () => {
+  return db.transaction('rw', [db.recurring, db.transactions, db.accounts, db.debts], async () => {
     const accountIds = new Set(await db.accounts.toCollection().primaryKeys())
     let created = 0
     for (const rule of await db.recurring.toArray()) {
       if (!accountIds.has(rule.accountId) || (rule.toAccountId && !accountIds.has(rule.toAccountId))) continue
       const due = dueOccurrences(rule, now)
       if (due.dates.length === 0) continue
+      if (rule.debtId) {
+        created += await runDebtSchedule(rule, due, now)
+        continue
+      }
       await db.transactions.bulkAdd(
         due.dates.map((date) => ({
           id: crypto.randomUUID(),
@@ -112,6 +120,187 @@ export async function runRecurring(now: number = Date.now()): Promise<number> {
     }
     return created
   })
+}
+
+/**
+ * A debt's automatic payment: one occurrence at a time, stopping once nothing is owed,
+ * so a backlog of due months never pays more than the debt. Runs inside `runRecurring`.
+ */
+async function runDebtSchedule(rule: Recurring, due: { dates: number[]; generated: number }, now: number): Promise<number> {
+  const debt = await db.debts.get(rule.debtId!)
+  if (!debt || debt.paidOffAt) {
+    await db.recurring.delete(rule.id)
+    return 0
+  }
+  let created = 0
+  for (const date of due.dates) {
+    const { owed } = debtStatus(debt, await db.transactions.where('debtId').equals(debt.id).toArray())
+    if (owed <= 0) break
+    await db.transactions.add({
+      id: crypto.randomUUID(),
+      type: 'expense',
+      // The last payment covers only what is left.
+      amount: Math.min(rule.amount, owed + monthlyInterest(owed, debt.rateBps)),
+      accountId: rule.accountId,
+      categoryId: rule.categoryId!,
+      ...(rule.payee ? { payee: rule.payee } : {}),
+      date,
+      source: 'manual',
+      recurringId: rule.id,
+      debtId: debt.id,
+      createdAt: now,
+      updatedAt: now,
+    })
+    created++
+  }
+  await db.recurring.update(rule.id, { generated: due.generated })
+  await refreshDebt(debt.id)
+  return created
+}
+
+const DEBT_CATEGORY = 'Debt payments'
+
+async function debtCategoryId(): Promise<string> {
+  const existing = (await db.categories.toArray()).find((c) => c.kind === 'expense' && !c.archived && c.name === DEBT_CATEGORY)
+  if (existing) return existing.id
+  const id = crypto.randomUUID()
+  await db.categories.add({ id, name: DEBT_CATEGORY, kind: 'expense', icon: 'credit-card', archived: false, createdAt: Date.now() })
+  return id
+}
+
+/** Mark a debt paid off when nothing is owed (and stop its automatic payment), or open it again. */
+async function refreshDebt(id: string): Promise<void> {
+  await db.transaction('rw', [db.debts, db.transactions, db.recurring], async () => {
+    const debt = await db.debts.get(id)
+    if (!debt) return
+    const payments = await db.transactions.where('debtId').equals(id).toArray()
+    const { owed } = debtStatus(debt, payments)
+    if (owed <= 0 && !debt.paidOffAt) {
+      await db.debts.put({ ...debt, paidOffAt: Math.max(debt.startDate, ...payments.map((p) => p.date)) })
+      await db.recurring.filter((r) => r.debtId === id).delete()
+    } else if (owed > 0 && debt.paidOffAt) {
+      const { paidOffAt: _done, ...open } = debt
+      await db.debts.put(open)
+    }
+  })
+}
+
+export type DebtInput = Pick<Debt, 'lender' | 'balance' | 'startDate' | 'installment' | 'paymentDay' | 'rateBps' | 'note'> & {
+  id?: string
+  /** Record the monthly payment automatically from this account. Needs `installment` and `paymentDay`. */
+  autoPayAccountId?: string
+}
+
+/** Create or edit a debt, and keep its automatic monthly payment in step with its terms. */
+export async function saveDebt(input: DebtInput, now: number = Date.now()): Promise<string> {
+  const lender = input.lender.trim()
+  if (!lender) throw new Error('Enter who you owe.')
+  if (!Number.isSafeInteger(input.balance) || input.balance <= 0) throw new Error('Enter how much you owe, above zero.')
+  if (input.installment !== undefined && (!Number.isSafeInteger(input.installment) || input.installment <= 0)) throw new Error('The monthly payment must be above zero.')
+  if (input.paymentDay !== undefined && (!Number.isInteger(input.paymentDay) || input.paymentDay < 1 || input.paymentDay > 28)) throw new Error('The payment day must be between 1 and 28.')
+  if (input.rateBps !== undefined && (!Number.isSafeInteger(input.rateBps) || input.rateBps < 0)) throw new Error('The interest rate must be zero or more.')
+  if (input.autoPayAccountId && (!input.installment || !input.paymentDay)) throw new Error('Automatic payments need a monthly payment and a payment day.')
+
+  const debtId = await db.transaction('rw', [db.debts, db.recurring, db.categories, db.accounts], async () => {
+    const existing = input.id ? await db.debts.get(input.id) : undefined
+    if (input.id && !existing) throw new Error('This debt was removed.')
+    const id = existing?.id ?? crypto.randomUUID()
+    const note = input.note?.trim()
+    const debt: Debt = {
+      id,
+      lender,
+      balance: input.balance,
+      startDate: input.startDate,
+      ...(input.installment ? { installment: input.installment } : {}),
+      ...(input.paymentDay ? { paymentDay: input.paymentDay } : {}),
+      ...(input.rateBps ? { rateBps: input.rateBps } : {}),
+      ...(note ? { note } : {}),
+      ...(existing?.paidOffAt ? { paidOffAt: existing.paidOffAt } : {}),
+      createdAt: existing?.createdAt ?? now,
+    }
+    await db.debts.put(debt)
+
+    const schedule = (await db.recurring.toArray()).find((r) => r.debtId === id)
+    if (!input.autoPayAccountId) {
+      if (schedule) await db.recurring.delete(schedule.id)
+      return id
+    }
+    const account = await db.accounts.get(input.autoPayAccountId)
+    if (!account || account.kind === 'loan') throw new Error('Pick the account the payments leave from.')
+    const fields = { amount: input.installment!, accountId: account.id, payee: lender, categoryId: await debtCategoryId() }
+    // Same day of the month: keep the schedule and what it already created. Another day: start again from the next due date.
+    if (schedule && new Date(schedule.startDate).getDate() === input.paymentDay) await db.recurring.put({ ...schedule, ...fields })
+    else {
+      if (schedule) await db.recurring.delete(schedule.id)
+      await db.recurring.add({ id: crypto.randomUUID(), type: 'expense', frequency: 'monthly', startDate: nextPaymentDate(debt, now), generated: 0, debtId: id, createdAt: now, ...fields })
+    }
+    return id
+  })
+  await refreshDebt(debtId)
+  return debtId
+}
+
+/** Record a payment: an expense in "Debt payments" linked to the debt. */
+export async function addDebtPayment(debtId: string, payment: { amount: number; accountId: string; date: number }): Promise<void> {
+  if (!Number.isSafeInteger(payment.amount) || payment.amount <= 0) throw new Error('Amount must be greater than zero')
+  await db.transaction('rw', [db.debts, db.transactions, db.categories, db.accounts], async () => {
+    const debt = await db.debts.get(debtId)
+    if (!debt) throw new Error('Debt not found')
+    const account = await db.accounts.get(payment.accountId)
+    if (!account || account.kind === 'loan') throw new Error('Pick the account the payment leaves from')
+    const now = Date.now()
+    await db.transactions.add({
+      id: crypto.randomUUID(),
+      type: 'expense',
+      amount: payment.amount,
+      accountId: account.id,
+      categoryId: await debtCategoryId(),
+      payee: debt.lender,
+      date: payment.date,
+      source: 'manual',
+      debtId,
+      createdAt: now,
+      updatedAt: now,
+    })
+  })
+  await refreshDebt(debtId)
+}
+
+/** Delete a debt and its automatic payment. Payments already made stay as plain expenses. */
+export async function deleteDebt(id: string): Promise<void> {
+  await db.transaction('rw', [db.debts, db.transactions, db.recurring], async () => {
+    await db.transactions
+      .where('debtId')
+      .equals(id)
+      .modify((t) => {
+        delete t.debtId
+      })
+    await db.recurring.filter((r) => r.debtId === id).delete()
+    await db.debts.delete(id)
+  })
+}
+
+export type GoalInput = Pick<Goal, 'name' | 'target' | 'targetDate' | 'accountId'> & { id?: string }
+
+export async function saveGoal(input: GoalInput, now: number = Date.now()): Promise<string> {
+  const name = input.name.trim()
+  if (!name) throw new Error('Enter a name.')
+  if (!Number.isSafeInteger(input.target) || input.target <= 0) throw new Error('Enter a target above zero.')
+  const existing = input.id ? await db.goals.get(input.id) : undefined
+  const id = existing?.id ?? crypto.randomUUID()
+  await db.goals.put({
+    id,
+    name,
+    target: input.target,
+    ...(input.targetDate ? { targetDate: input.targetDate } : {}),
+    ...(input.accountId ? { accountId: input.accountId } : {}),
+    createdAt: existing?.createdAt ?? now,
+  })
+  return id
+}
+
+export async function deleteGoal(id: string): Promise<void> {
+  await db.goals.delete(id)
 }
 
 const LOAN_INTEREST_CATEGORY = 'Loan interest'

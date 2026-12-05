@@ -5,6 +5,7 @@ import { useSettings } from '@/db/settings'
 import type { Account } from '@/domain/types'
 import { formatMoney } from '@/domain/money'
 import { BigAmount, Empty, IconTile, Screen } from '@/ui/primitives'
+import { useDebts } from '@/features/debts/useDebts'
 import { ACCOUNT_KINDS } from './accountKinds'
 
 export function AccountsPage() {
@@ -14,6 +15,8 @@ export function AccountsPage() {
   const accounts = allAccounts.filter((a) => a.kind !== 'loan')
   const spendable = accounts.filter((a) => a.kind !== 'savings')
   const saved = accounts.filter((a) => a.kind === 'savings')
+  const openDebts = (useDebts() ?? []).filter((r) => !r.debt.paidOffAt)
+  const owed = openDebts.reduce((s, r) => s + r.status.owed, 0)
 
   return (
     <Screen title="Wallet">
@@ -79,6 +82,16 @@ export function AccountsPage() {
           <span className="block text-sm text-muted">Money you lent and expect back</span>
         </span>
         <span className="font-bold tabular-nums">{formatMoney(lent, baseCurrency)}</span>
+      </Link>
+      <Link to="/debts" className="mt-3 flex items-center gap-4 rounded-card bg-surface px-4 py-4">
+        <IconTile icon="credit-card" tone="accent" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[17px] font-medium">Debts</span>
+          <span className="block text-sm text-muted">
+            {openDebts.length === 0 ? 'Money you owe and pay back' : `${openDebts.length === 1 ? '1 debt' : `${openDebts.length} debts`}, not counted in your balance`}
+          </span>
+        </span>
+        <span className={owed > 0 ? 'font-bold tabular-nums text-loss' : 'font-bold tabular-nums'}>{formatMoney(owed, baseCurrency)}</span>
       </Link>
     </Screen>
   )

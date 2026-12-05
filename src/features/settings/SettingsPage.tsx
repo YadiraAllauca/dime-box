@@ -171,6 +171,7 @@ export function SettingsPage() {
           {[
             { to: '/recurring', label: 'Recurring' },
             { to: '/loans', label: 'Loans' },
+            { to: '/debts', label: 'Debts' },
             { to: '/categories', label: 'Categories' },
             { to: '/capture', label: 'Inbox' },
           ].map((l) => (

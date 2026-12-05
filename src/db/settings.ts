@@ -22,6 +22,8 @@ export interface Settings {
   budgetNotifications: boolean
   /** Alert keys already announced (`budgetId:period:level`). Device-only. */
   budgetAlertsSent: string[]
+  /** Last plan from Claude, see `domain/budgetPlan.ts`. Validated with `StoredPlanSchema` when read. */
+  budgetPlan: unknown
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -37,6 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   hideBalances: false,
   budgetNotifications: false,
   budgetAlertsSent: [],
+  budgetPlan: null,
 }
 
 /**

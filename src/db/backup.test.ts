@@ -97,6 +97,25 @@ describe('backup round-trip', () => {
     expect(() => parseBackup(JSON.stringify({ ...backup, data: reversed }))).toThrow('valid Dime Box backup')
   })
 
+  it('carries debts and goals, and accepts backups made before they existed', async () => {
+    const account = (await source.accounts.toArray())[0]!
+    await source.debts.add({ id: 'bank', lender: 'Bank', balance: 1_200_000, startDate: 1, installment: 45_000, paymentDay: 5, rateBps: 1200, createdAt: 0 })
+    await source.transactions.add({ id: 'pay', type: 'expense', amount: 45_000, accountId: account.id, categoryId: 'c', date: 5, source: 'manual', debtId: 'bank', createdAt: 0, updatedAt: 0 })
+    await source.recurring.add({ id: 'auto', type: 'expense', amount: 45_000, accountId: account.id, categoryId: 'c', frequency: 'monthly', startDate: 5, generated: 1, debtId: 'bank', createdAt: 0 })
+    await source.goals.add({ id: 'trip', name: 'Trip', target: 300_000, accountId: account.id, createdAt: 0 })
+
+    const backup = await createBackup(source)
+    await restoreBackup(parseBackup(JSON.stringify(backup)), target)
+    expect(await target.debts.get('bank')).toMatchObject({ lender: 'Bank', rateBps: 1200 })
+    expect(await target.transactions.get('pay')).toMatchObject({ debtId: 'bank' })
+    expect(await target.recurring.get('auto')).toMatchObject({ debtId: 'bank' })
+    expect(await target.goals.get('trip')).toMatchObject({ name: 'Trip', target: 300_000 })
+
+    const { debts: _d, goals: _g, ...oldData } = backup.data
+    const old = parseBackup(JSON.stringify({ ...backup, data: oldData })).data
+    expect([old.debts, old.goals]).toEqual([[], []])
+  })
+
   it('rejects files that are not backups', () => {
     expect(() => parseBackup('{"hello":1}')).toThrow(/not a valid Dime Box backup/)
     expect(() => parseBackup('nope')).toThrow(/not valid JSON/)
