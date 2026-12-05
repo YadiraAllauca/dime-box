@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { FileUp, Loader2 } from 'lucide-react'
+import { FileUp, Info, Loader2 } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { db } from '@/db/db'
@@ -16,6 +16,14 @@ import {
   type ParsedCsv,
 } from '@/domain/csvImport'
 import { Button, Card, inputClass, Screen } from '@/ui/primitives'
+
+/** Shown by the (i) button: the columns and values the import reads. */
+const SAMPLE_CSV = [
+  '"TIME","TYPE","AMOUNT","CATEGORY","ACCOUNT","NOTES"',
+  '"Jan 06, 2025 7:40 PM","(-) Expense","7.50","Food","CASH","lunch"',
+  '"Jan 07, 2025 9:00 AM","(+) Income","1,200.00","Salary","BANK",""',
+  '"Jan 08, 2025 6:15 PM","(*) Transfer","50.00","","BANK->SAVINGS",""',
+].join('\n')
 
 const dateFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 const n = (x: number) => x.toLocaleString()
@@ -34,6 +42,7 @@ export function ImportCsvPage() {
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<string>()
+  const [showFormat, setShowFormat] = useState(false)
 
   const names = useMemo(() => (file ? csvAccountNames(file.parsed.rows) : []), [file])
   const targets = useMemo(() => {
@@ -98,10 +107,38 @@ export function ImportCsvPage() {
   return (
     <Screen back title="Import from CSV">
       <div className="space-y-4">
-        <p className="text-sm text-muted">
-          Pick a CSV with TIME, TYPE, AMOUNT, CATEGORY, ACCOUNT and NOTES columns. Movements are added to what you already have. Importing the same file again
-          skips what's already here.
-        </p>
+        <div className="flex items-start gap-2">
+          <p className="flex-1 text-sm text-muted">
+            Pick a CSV with TIME, TYPE, AMOUNT, CATEGORY, ACCOUNT and NOTES columns. Movements are added to what you already have. Importing the same file again
+            skips what's already here.
+          </p>
+          <button
+            type="button"
+            className="grid size-9 shrink-0 place-items-center rounded-full bg-chip text-ink"
+            aria-label="CSV format"
+            aria-expanded={showFormat}
+            aria-controls="csv-format"
+            onClick={() => setShowFormat((v) => !v)}
+          >
+            <Info className="size-5" />
+          </button>
+        </div>
+        {showFormat && (
+          <div id="csv-format">
+            <Card className="space-y-3">
+              <h2 className="text-lg font-semibold">CSV format</h2>
+              <pre className="overflow-x-auto rounded-tile bg-chip p-3 font-mono text-xs leading-relaxed">{SAMPLE_CSV}</pre>
+              <ul className="list-disc space-y-1 pl-5 text-sm">
+                <li>The first line holds the column names. NOTES and CATEGORY can be empty.</li>
+                <li>TIME: month, day, year and time, like "Jan 06, 2025 7:40 PM".</li>
+                <li>TYPE: "(-) Expense", "(+) Income" or "(*) Transfer".</li>
+                <li>AMOUNT: always positive; the type gives the sign.</li>
+                <li>ACCOUNT: the account name. For a transfer, "FROM{'->'}TO".</li>
+                <li>Lines that don't follow this are listed and left out.</li>
+              </ul>
+            </Card>
+          </div>
+        )}
         <input
           ref={fileRef}
           type="file"

@@ -13,6 +13,7 @@ import { imageFromClipboard, prepareImage } from './image'
 import { useClassifying } from './useClassifying'
 import { CategoryPicker } from '@/features/transactions/CategoryPicker'
 import { acceptCapture, classifyCapture, dismissCapture, ingest, ingestImage, undoAutoHandled } from './pipeline'
+import { oldestAccount } from '@/domain/accounts'
 
 export function CapturePage() {
   const settings = useSettings()
@@ -164,7 +165,7 @@ function CaptureCard({ item, hasKey, currency }: { item: CaptureItem; hasKey: bo
   const analyzing = useClassifying(item.id)
   const [busy, setBusy] = useState(false)
 
-  const account = accountId || accounts[0]?.id || ''
+  const account = accountId || oldestAccount(accounts)?.id || ''
   const parsed = parseAmount(amount)
   const canSave = Boolean(parsed && parsed > 0 && categoryId && account)
 

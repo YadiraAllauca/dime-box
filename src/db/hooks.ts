@@ -3,17 +3,18 @@ import { useMemo } from 'react'
 import { balances, splitBalances, type BalanceSplit, type Period } from '@/domain/ledger'
 import type { Account, Budget, CaptureItem, Category, Loan, Recurring, Transaction } from '@/domain/types'
 import { db } from './db'
+import { sortAccountsByName } from '@/domain/accounts'
 
 const EMPTY: never[] = []
 
-/** The user's accounts, oldest first. The internal "Lent" account is left out unless `includeLoan`. */
+/** The user's accounts in alphabetical order. The internal "Lent" account is left out unless `includeLoan`. */
 export function useAccounts(includeArchived = false, includeLoan = false): Account[] {
   return (
     useLiveQuery(
       () =>
         db.accounts
           .toArray()
-          .then((a) => a.filter((x) => (includeArchived || !x.archived) && (includeLoan || x.kind !== 'loan')).sort((x, y) => x.createdAt - y.createdAt)),
+          .then((a) => sortAccountsByName(a.filter((x) => (includeArchived || !x.archived) && (includeLoan || x.kind !== 'loan')))),
       [includeArchived, includeLoan],
     ) ?? EMPTY
   )

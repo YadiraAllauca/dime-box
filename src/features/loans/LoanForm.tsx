@@ -7,6 +7,7 @@ import type { Loan } from '@/domain/types'
 import { DateField } from '@/ui/DateField'
 import { fromDateInput, toDateInput } from '@/ui/dateInput'
 import { Button, Field, inputClass, Segmented } from '@/ui/primitives'
+import { oldestAccount } from '@/domain/accounts'
 
 const RETURN_KINDS = [
   { value: 'total', label: 'Total amount', tone: 'gain' },
@@ -31,7 +32,7 @@ export function LoanForm({ loan, currency, onDone }: { loan?: Loan; currency: st
   const [note, setNote] = useState(loan?.note ?? '')
   const [error, setError] = useState<string>()
 
-  const account = accounts.find((a) => a.id === accountId)?.id ?? accounts[0]?.id
+  const account = accounts.find((a) => a.id === accountId)?.id ?? oldestAccount(accounts)?.id
   const principal = loan?.principal ?? parseAmount(amount) ?? 0
   const lentDate = loan?.lentDate ?? fromDateInput(lent, 'noon')
   const dueDate = due ? fromDateInput(due, 'end') : undefined

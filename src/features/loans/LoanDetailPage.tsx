@@ -16,6 +16,7 @@ import { BigAmount, Button, Field, inputClass, Screen } from '@/ui/primitives'
 import { useGoBack } from '@/ui/useGoBack'
 import { LoanForm } from './LoanForm'
 import { dueText, gainPercent, termsText } from './loanText'
+import { oldestAccount } from '@/domain/accounts'
 
 const EMPTY: Transaction[] = []
 
@@ -168,7 +169,7 @@ function PaymentForm({ s, currency, onDone }: { s: LoanStatus; currency: string;
   const [accountId, setAccountId] = useState(s.loan.accountId)
   const [date, setDate] = useState(() => toDateInput(Date.now()))
   const [error, setError] = useState<string>()
-  const account = accounts.find((a) => a.id === accountId)?.id ?? accounts[0]?.id
+  const account = accounts.find((a) => a.id === accountId)?.id ?? oldestAccount(accounts)?.id
 
   async function submit() {
     const value = parseAmount(amount)

@@ -11,6 +11,7 @@ import { CategoryPicker } from '@/features/transactions/CategoryPicker'
 import { categoryFill } from '@/ui/categoryColors'
 import { DATE_FORMAT, DateField } from '@/ui/DateField'
 import { Button, Empty, Field, IconTile, inputClass, Screen, Segmented } from '@/ui/primitives'
+import { oldestAccount } from '@/domain/accounts'
 
 const TYPES = [
   { value: 'expense', label: 'Expense' },
@@ -102,7 +103,7 @@ function RecurringForm({ initial, currency, onDone }: { initial: Partial<Recurri
   const [error, setError] = useState<string>()
 
   const transfer = type === 'transfer'
-  const account = accounts.find((a) => a.id === accountId)?.id ?? accounts[0]?.id
+  const account = accounts.find((a) => a.id === accountId)?.id ?? oldestAccount(accounts)?.id
   const toAccount = accounts.find((a) => a.id === toAccountId && a.id !== account)?.id
 
   async function submit() {

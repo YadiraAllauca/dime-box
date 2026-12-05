@@ -14,6 +14,7 @@ import { Keypad } from '@/ui/Keypad'
 import { CategoryPicker } from './CategoryPicker'
 import { BigAmount, Button, Field, IconButton, inputClass, Screen, Segmented } from '@/ui/primitives'
 import { useGoBack } from '@/ui/useGoBack'
+import { oldestAccount } from '@/domain/accounts'
 
 const TYPES = [
   { value: 'expense', label: 'Expense' },
@@ -52,7 +53,7 @@ function EditorBody({ id, existing, initialType }: { id: string | undefined; exi
   const [note, setNote] = useState(existing?.note ?? '')
   const [error, setError] = useState<string>()
 
-  const account = accountId ?? accounts[0]?.id
+  const account = accountId ?? oldestAccount(accounts)?.id
 
   async function save() {
     setError(undefined)
