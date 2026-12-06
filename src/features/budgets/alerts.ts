@@ -5,7 +5,7 @@ import { getSettings, setSetting } from '@/db/settings'
 import { pendingBudgetAlerts, type BudgetAlert, type BudgetProgress } from '@/domain/ledger'
 import { formatMoney } from '@/domain/money'
 import { pendingTempBudgetAlerts, type TempBudgetAlert, type TempBudgetProgress } from '@/domain/tempBudgets'
-import { showPhoneNotifications } from './notify'
+import { showPhoneNotifications } from '@/ui/notify'
 import { useBudgetProgressOrLoading, useTempBudgetProgressOrLoading } from './useBudgetProgress'
 
 export interface AlertMessage {

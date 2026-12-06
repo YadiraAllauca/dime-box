@@ -2,7 +2,7 @@ import { loanStatus, splitPayment } from '@/domain/loans'
 import { debtStatus, monthlyInterest, nextPaymentDate } from '@/domain/debts'
 import { dueOccurrences } from '@/domain/recurring'
 import { isFinished, linkProblem } from '@/domain/tempBudgets'
-import type { Account, Budget, CaptureItem, Category, Debt, Goal, Loan, Recurring, TempBudget, Transaction } from '@/domain/types'
+import type { Account, Budget, CardSettings, CaptureItem, Category, Debt, Goal, Loan, Recurring, TempBudget, Transaction } from '@/domain/types'
 import { db } from './db'
 
 type NewTransaction = Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'>
@@ -33,6 +33,24 @@ async function withTempBudget(t: Transaction, previousId: string | undefined, no
   const problem = linkProblem(t, await db.tempBudgets.get(tempBudgetId), previousId, now)
   if (problem) throw new Error(problem)
   return t
+}
+
+/**
+ * Turn a recorded income or expense into a transfer, when it turns out to be one
+ * side of money moving between own accounts. Category and payee no longer apply.
+ */
+export async function convertToTransfer(
+  id: string,
+  input: Pick<Transaction, 'accountId' | 'amount' | 'date'> & { toAccountId: string; note?: string },
+): Promise<void> {
+  const current = await db.transactions.get(id)
+  if (!current) throw new Error('Transaction not found')
+  const next: Transaction = { ...current, ...input, type: 'transfer', updatedAt: Date.now() }
+  delete next.categoryId
+  delete next.payee
+  delete next.tempBudgetId
+  validateTransaction(next)
+  await db.transactions.put(next)
 }
 
 export async function deleteTransaction(id: string): Promise<void> {
@@ -431,11 +449,51 @@ export async function deleteLoan(id: string): Promise<void> {
   })
 }
 
+const isDay = (d: number | undefined) => d === undefined || (Number.isInteger(d) && d >= 1 && d <= 31)
+
+/** Card settings as they are stored: only on cards, only the fields that are set. Throws when they don't add up. */
+async function cardSettings(id: string, input: Pick<Account, 'kind' | 'card'>): Promise<CardSettings | undefined> {
+  if (input.kind !== 'card' || !input.card) return undefined
+  const { closingDay, dueDay, payFromAccountId, creditLimit } = input.card
+  if (!isDay(closingDay) || !isDay(dueDay)) throw new Error('Closing and due days must be between 1 and 31.')
+  if ((closingDay === undefined) !== (dueDay === undefined)) throw new Error('Set both the closing day and the due day, or neither.')
+  if (creditLimit !== undefined && (!Number.isSafeInteger(creditLimit) || creditLimit <= 0)) throw new Error('The credit limit must be greater than zero.')
+  if (payFromAccountId) {
+    const from = await db.accounts.get(payFromAccountId)
+    if (!from || from.id === id || from.kind === 'card' || from.kind === 'loan') throw new Error('Pick another account, not a card, to pay this card from.')
+  }
+  const card: CardSettings = {
+    ...(closingDay !== undefined && dueDay !== undefined ? { closingDay, dueDay } : {}),
+    ...(payFromAccountId ? { payFromAccountId } : {}),
+    ...(creditLimit !== undefined ? { creditLimit } : {}),
+  }
+  return Object.keys(card).length ? card : undefined
+}
+
 export async function saveAccount(input: Omit<Account, 'id' | 'createdAt'> & { id?: string }): Promise<string> {
   const id = input.id ?? crypto.randomUUID()
   const existing = input.id ? await db.accounts.get(input.id) : undefined
-  await db.accounts.put({ ...input, id, createdAt: existing?.createdAt ?? Date.now() })
+  const { card: _card, ...rest } = input
+  const card = await cardSettings(id, input)
+  await db.accounts.put({ ...rest, ...(card ? { card } : {}), id, createdAt: existing?.createdAt ?? Date.now() })
   return id
+}
+
+/**
+ * Pay a card: a transfer from another account into it. Never an expense, since the
+ * purchases already counted when they were made.
+ */
+export async function payCard(cardId: string, payment: { amount: number; accountId: string; date: number }): Promise<void> {
+  await db.transaction('rw', [db.accounts, db.transactions], async () => {
+    const card = await db.accounts.get(cardId)
+    if (card?.kind !== 'card') throw new Error('Card not found')
+    const from = await db.accounts.get(payment.accountId)
+    if (!from || from.id === cardId || from.kind === 'card' || from.kind === 'loan') throw new Error('Pick the account the payment leaves from')
+    const t = { type: 'transfer' as const, amount: payment.amount, accountId: from.id, toAccountId: cardId }
+    validateTransaction(t)
+    const now = Date.now()
+    await db.transactions.add({ ...t, id: crypto.randomUUID(), date: payment.date, note: `${card.name} payment`, source: 'manual', createdAt: now, updatedAt: now })
+  })
 }
 
 export type DeleteAccountMode = { kind: 'move'; toAccountId: string } | { kind: 'delete' }
@@ -495,6 +553,12 @@ export async function deleteAccount(id: string, mode: DeleteAccountMode): Promis
     }
 
     await db.accounts.delete(id)
+    // Cards paid from this account keep everything else.
+    for (const a of all) {
+      if (a.card?.payFromAccountId !== id) continue
+      const { payFromAccountId: _gone, ...card } = a.card
+      await db.accounts.put({ ...a, card })
+    }
     const capture = await db.settings.get('captureAccountId')
     if (capture?.value === id) await db.settings.put({ key: 'captureAccountId', value: '' })
   })

@@ -6,12 +6,34 @@ export const AUTO_DISMISS_MIN_CONFIDENCE = 0.9
 
 export type AutoSaveInput =
   | { type: 'income' | 'expense'; amount: number; accountId: string; categoryId: string; payee?: string; date: number }
-  | { type: 'transfer'; amount: number; accountId: string; toAccountId: string; date: number }
+  | TransferInput
+
+export interface TransferInput {
+  type: 'transfer'
+  amount: number
+  accountId: string
+  toAccountId: string
+  date: number
+}
 
 export type AutoDecision =
   | { action: 'save'; input: AutoSaveInput }
-  | { action: 'dismiss' }
+  /** `note` says why when it is not simply "not a transaction". */
+  | { action: 'dismiss'; note?: string }
+  /** Turn an already recorded income or expense into this transfer instead of adding a transaction. */
+  | { action: 'merge'; transactionId: string; input: TransferInput }
   | { action: 'review'; reason: string }
+
+export const NOTE_TRANSFER_RECORDED = 'Already recorded as a transfer'
+export const NOTE_MERGED = 'Merged into a transfer'
+
+/** A nearby transaction. Only `type`, `amount` and `date` are needed for the duplicate guard; the rest feeds the transfer rules. */
+export type NearbyTransaction = Pick<Transaction, 'type' | 'amount' | 'date'> &
+  Partial<Pick<Transaction, 'id' | 'accountId' | 'toAccountId' | 'source' | 'debtId' | 'loanId' | 'recurringId' | 'tempBudgetId'>>
+
+/** Only captured transactions that nothing else depends on may be turned into a transfer. */
+const convertible = (t: NearbyTransaction): t is NearbyTransaction & { id: string; accountId: string } =>
+  Boolean(t.id && t.accountId) && t.source === 'capture' && !t.debtId && !t.loanId && !t.recurringId && !t.tempBudgetId
 
 /** Decide what to do with a classified capture when auto-save is on. Pure. */
 export function autoDecision(
@@ -23,8 +45,8 @@ export function autoDecision(
     defaultAccountId?: string | undefined
     /** "Other" category per kind, used when none was identified. */
     fallbackCategoryIds?: Partial<Record<'income' | 'expense', string>>
-    /** Nearby transactions, for the duplicate guard. */
-    existing?: readonly Pick<Transaction, 'type' | 'amount' | 'date'>[]
+    /** Nearby transactions, for the duplicate guard and the transfer rules. */
+    existing?: readonly NearbyTransaction[]
   },
 ): AutoDecision {
   if (!s.isTransaction) {
@@ -35,26 +57,54 @@ export function autoDecision(
 
   const active = ctx.accounts.filter((a) => !a.archived)
   const date = s.date ?? ctx.receivedAt
-  const duplicate = ctx.existing?.some(
-    (t) => t.type === s.type && t.amount === s.amount && Math.abs(differenceInCalendarDays(t.date, date)) <= 1,
-  )
+  // Same amount within a day: the window for duplicates and for the two sides of a transfer.
+  const matching = (ctx.existing ?? []).filter((t) => t.amount === s.amount && Math.abs(differenceInCalendarDays(t.date, date)) <= 1)
+  const duplicate = matching.some((t) => t.type === s.type)
 
   if (s.type === 'transfer') {
     const from = active.find((a) => a.id === s.accountId)
     const to = active.find((a) => a.id === s.toAccountId)
     if (!from || !to || from.id === to.id) return { action: 'review', reason: 'Transfers need both accounts' }
+    if (matching.some((t) => t.type === 'transfer' && t.accountId === from.id && t.toAccountId === to.id)) {
+      return { action: 'dismiss', note: NOTE_TRANSFER_RECORDED }
+    }
+    // One side was captured first as a plain expense or income.
+    const side = matching
+      .filter(convertible)
+      .find((t) => (t.type === 'expense' && t.accountId === from.id) || (t.type === 'income' && t.accountId === to.id))
+    if (side) {
+      return { action: 'merge', transactionId: side.id, input: { type: 'transfer', amount: s.amount, accountId: from.id, toAccountId: to.id, date: Math.min(date, side.date) } }
+    }
     if (duplicate) return { action: 'review', reason: 'Possible duplicate' }
     return { action: 'save', input: { type: 'transfer', amount: s.amount, accountId: from.id, toAccountId: to.id, date } }
   }
 
-  const usable = (id: string | undefined) => (id ? ctx.categories.find((c) => c.id === id && !c.archived && c.kind === s.type) : undefined)
-  const category = usable(s.categoryId) ?? usable(ctx.fallbackCategoryIds?.[s.type])
+  const type = s.type
+  const named = active.find((a) => a.id === s.accountId)
+  const transfers = matching.filter((t) => t.type === 'transfer')
+  if (named) {
+    // The other bank's notification for a transfer that is already recorded.
+    if (transfers.some((t) => (type === 'income' ? t.toAccountId : t.accountId) === named.id)) {
+      return { action: 'dismiss', note: NOTE_TRANSFER_RECORDED }
+    }
+    // The opposite movement on another own account: together they are one transfer.
+    const other = matching.filter(convertible).find((t) => {
+      if (t.type === 'transfer' || t.type === type || t.accountId === named.id) return false
+      return active.find((a) => a.id === t.accountId)?.currency === named.currency
+    })
+    if (other) {
+      const [accountId, toAccountId] = type === 'income' ? [other.accountId, named.id] : [named.id, other.accountId]
+      return { action: 'merge', transactionId: other.id, input: { type: 'transfer', amount: s.amount, accountId, toAccountId, date: Math.min(date, other.date) } }
+    }
+  } else if (transfers.length > 0) {
+    return { action: 'review', reason: 'Possibly part of a transfer' }
+  }
+
+  const usable = (id: string | undefined) => (id ? ctx.categories.find((c) => c.id === id && !c.archived && c.kind === type) : undefined)
+  const category = usable(s.categoryId) ?? usable(ctx.fallbackCategoryIds?.[type])
   if (!category) return { action: 'review', reason: 'No category' }
 
-  const account =
-    active.find((a) => a.id === s.accountId) ??
-    active.find((a) => a.id === ctx.defaultAccountId) ??
-    fallbackAccount(ctx.accounts)
+  const account = named ?? active.find((a) => a.id === ctx.defaultAccountId) ?? fallbackAccount(ctx.accounts)
   if (!account) return { action: 'review', reason: 'No account' }
 
   if (duplicate) return { action: 'review', reason: 'Possible duplicate' }
@@ -62,7 +112,7 @@ export function autoDecision(
   return {
     action: 'save',
     input: {
-      type: s.type,
+      type,
       amount: s.amount,
       accountId: account.id,
       categoryId: category.id,

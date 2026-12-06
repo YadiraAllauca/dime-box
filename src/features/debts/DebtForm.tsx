@@ -12,7 +12,7 @@ import { DateField } from '@/ui/DateField'
 import { fromDateInput, toDateInput } from '@/ui/dateInput'
 import { Field, inputClass } from '@/ui/primitives'
 import { AmountField, FormActions, FormCard, FormError, FormGroup, FormSummary } from '@/ui/form'
-import { DayPicker } from './DayPicker'
+import { DayOfMonthPicker } from './DayOfMonthPicker'
 
 
 /** Create or edit a debt, including its optional automatic monthly payment. */
@@ -100,7 +100,7 @@ export function DebtForm({ debt, currency, onDone, onRemove }: { debt?: Debt; cu
           </Field>
           <div>
             <label htmlFor="debt-day" className="mb-1.5 block text-sm font-medium text-muted">On</label>
-            <DayPicker id="debt-day" value={day} onChange={setDay} />
+            <DayOfMonthPicker id="debt-day" value={day} onChange={setDay} />
           </div>
         </div>
         <Field label="Interest, % a year (optional)">

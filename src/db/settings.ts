@@ -20,6 +20,8 @@ export interface Settings {
   hideBalances: boolean
   /** Also deliver budget alerts as phone notifications. Device-only. */
   budgetNotifications: boolean
+  /** Schedule phone notifications for card statements and due dates. Device-only. */
+  cardReminders: boolean
   /** Alert keys already announced (`budgetId:period:level`). Device-only. */
   budgetAlertsSent: string[]
   /** Last plan from Claude, see `domain/budgetPlan.ts`. Validated with `StoredPlanSchema` when read. */
@@ -38,6 +40,7 @@ export const DEFAULT_SETTINGS: Settings = {
   displayName: '',
   hideBalances: false,
   budgetNotifications: false,
+  cardReminders: true,
   budgetAlertsSent: [],
   budgetPlan: null,
 }
@@ -50,6 +53,7 @@ export const DEVICE_ONLY_SETTING_KEYS: ReadonlySet<string> = new Set<keyof Setti
   'anthropicApiKey',
   'hideBalances',
   'budgetNotifications',
+  'cardReminders',
   'budgetAlertsSent',
 ])
 

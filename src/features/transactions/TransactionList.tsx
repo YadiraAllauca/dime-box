@@ -1,8 +1,9 @@
-import { format, isToday, isYesterday, startOfDay } from 'date-fns'
 import { clsx } from 'clsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAccounts, useCategoryMap } from '@/db/hooks'
 import { useSettings } from '@/db/settings'
+import { dayLabel, groupByDay } from '@/domain/dayGroups'
+import { formatMoney } from '@/domain/money'
 import type { Transaction, TransactionType } from '@/domain/types'
 import { Empty } from '@/ui/primitives'
 import { TransactionRow } from './TransactionRow'
@@ -16,16 +17,10 @@ const TYPE_FILTERS: Array<{ value: TypeFilter; label: string }> = [
   { value: 'transfer', label: 'Transfers' },
 ]
 
-function dayLabel(ts: number): string {
-  if (isToday(ts)) return 'Today'
-  if (isYesterday(ts)) return 'Yesterday'
-  return format(ts, 'd MMMM yyyy')
-}
-
-/** Pill row to pick a transaction type. */
+/** Pill row to pick a transaction type. The pills share the width, so the row never scrolls sideways. */
 export function TypeChips({ value, onChange, options = TYPE_FILTERS }: { value: TypeFilter; onChange: (v: TypeFilter) => void; options?: typeof TYPE_FILTERS }) {
   return (
-    <div className="flex gap-2 overflow-x-auto pb-1">
+    <div className="flex gap-1.5">
       {options.map((f) => (
         <button
           key={f.value}
@@ -33,7 +28,7 @@ export function TypeChips({ value, onChange, options = TYPE_FILTERS }: { value: 
           onClick={() => onChange(f.value)}
           aria-pressed={value === f.value}
           className={clsx(
-            'rounded-full px-4 py-2 text-sm font-semibold whitespace-nowrap',
+            'min-w-0 flex-1 rounded-full px-1 py-2 text-center text-[13px] font-semibold whitespace-nowrap',
             value === f.value ? 'bg-ink text-white' : 'bg-surface',
           )}
         >
@@ -80,21 +75,28 @@ export function TransactionList({ txs, empty = 'Try another filter or add a tran
     return () => observer.disconnect()
   }, [hasMore])
 
+  // Group the whole list first, so a day's total doesn't depend on how many rows are drawn.
+  const days = useMemo(() => groupByDay(txs), [txs])
   const groups = useMemo(() => {
-    const out = new Map<number, Transaction[]>()
-    for (const t of txs.slice(0, shown)) {
-      const day = startOfDay(t.date).getTime()
-      out.set(day, [...(out.get(day) ?? []), t])
+    const out: Array<{ day: number; net: number; hasNet: boolean; items: Transaction[] }> = []
+    let left = shown
+    for (const g of days) {
+      if (left <= 0) break
+      out.push({ day: g.day, net: g.net, hasNet: g.hasNet, items: g.txs.slice(0, left) })
+      left -= g.txs.length
     }
-    return [...out.entries()]
-  }, [txs, shown])
+    return out
+  }, [days, shown])
 
   if (groups.length === 0) return <Empty title="Nothing here">{empty}</Empty>
   return (
     <>
-      {groups.map(([day, items]) => (
+      {groups.map(({ day, net, hasNet, items }) => (
         <section key={day} className="mt-4">
-          <h2 className="text-center text-sm font-medium text-muted">{dayLabel(day)}</h2>
+          <div className="flex items-baseline justify-between gap-3 px-4 text-sm font-medium text-muted">
+            <h2>{dayLabel(day)}</h2>
+            {hasNet && <span className="tabular-nums">{formatMoney(net, baseCurrency, { sign: true })}</span>}
+          </div>
           <div className="mt-1 rounded-card bg-surface px-4">
             {items.map((tx) => (
               <TransactionRow

@@ -1,20 +1,22 @@
 import { z } from 'zod'
 import { db } from '@/db/db'
-import { addCapture, addTransaction, deleteTransaction } from '@/db/repo'
+import { addCapture, addTransaction, convertToTransfer, deleteTransaction } from '@/db/repo'
 import { getSettings } from '@/db/settings'
 import type { Account, CaptureImage, CaptureItem, CaptureOrigin, CaptureSuggestion, Category, TransactionType } from '@/domain/types'
 import type { Settings } from '@/db/settings'
-import { autoDecision, otherCategoryIds } from './autoDecision'
+import { autoDecision, NOTE_MERGED, otherCategoryIds } from './autoDecision'
 
 /**
  * Entry point for every external source (paste, Android share sheet,
- * voice entry, screenshots). Each capture is stored, classified, and then saved,
+ * voice entry, screenshots, Android notifications). Each capture is stored, classified, and then saved,
  * dismissed or left for review by `autoDecision()`.
  */
 export const IncomingCaptureSchema = z.object({
   origin: z.enum(['paste', 'share', 'notification', 'email', 'voice', 'screenshot', 'photo']),
   text: z.string().trim().min(3).max(4_000),
   sourceApp: z.string().max(200).optional(),
+  /** When the text was produced, if earlier than now (a notification read later). */
+  receivedAt: z.number().int().positive().optional(),
 })
 
 export type IncomingCapture = z.infer<typeof IncomingCaptureSchema>
@@ -25,6 +27,7 @@ export async function ingest(input: IncomingCapture): Promise<string> {
     origin: parsed.origin satisfies CaptureOrigin,
     text: parsed.text,
     ...(parsed.sourceApp ? { sourceApp: parsed.sourceApp } : {}),
+    ...(parsed.receivedAt ? { receivedAt: parsed.receivedAt } : {}),
   })
   const settings = await getSettings()
   if (settings.aiAutoClassify && settings.anthropicApiKey) {
@@ -75,11 +78,28 @@ async function applySuggestion(id: string, receivedAt: number, text: string, sug
   if (decision.action === 'save') {
     const transactionId = await addTransaction({ ...decision.input, note: text.slice(0, 500), source: 'capture' })
     await db.captures.update(id, { status: 'accepted', transactionId, autoHandled: true })
+  } else if (decision.action === 'merge') {
+    // The other side of a transfer between own accounts was captured earlier: keep one transaction for both.
+    const { transactionId, input } = decision
+    const previous = await db.transactions.get(transactionId)
+    const note = [previous?.note, text].filter(Boolean).join('\n').slice(0, 500)
+    await convertToTransfer(transactionId, { accountId: input.accountId, toAccountId: input.toAccountId, amount: input.amount, date: input.date, note })
+    await db.captures.filter((c) => c.transactionId === transactionId).modify({ autoNote: NOTE_MERGED })
+    await db.captures.update(id, { status: 'accepted', transactionId, autoHandled: true, autoNote: NOTE_MERGED })
   } else if (decision.action === 'dismiss') {
-    await db.captures.update(id, { status: 'dismissed', autoHandled: true })
+    await db.captures.update(id, { status: 'dismissed', autoHandled: true, ...(decision.note ? { autoNote: decision.note } : {}) })
   } else {
     await db.captures.update(id, { reviewReason: decision.reason })
   }
+}
+
+// Suggestions are stored and decided one at a time: two sides of a transfer read
+// together must see each other's transaction. The model calls still overlap.
+let applying: Promise<unknown> = Promise.resolve()
+function oneAtATime<T>(task: () => Promise<T>): Promise<T> {
+  const run = applying.then(task, task)
+  applying = run.catch(() => {})
+  return run
 }
 
 // Captures being analyzed right now (in this tab), so screens can show progress.
@@ -128,20 +148,22 @@ async function runClassification(id: string): Promise<void> {
     // Lazy-load the Anthropic SDK so it isn't in the startup bundle.
     const { extractTransactions } = await import('@/features/ai/classifier')
     const found = await extractTransactions(item.image ? { image: item.image } : { text: item.text }, ctx)
-    if (found.length === 0) {
-      await applySuggestion(id, item.receivedAt, item.text, { isTransaction: false, type: 'expense', amount: 0, confidence: 0.95 }, env)
-      return
-    }
-    // One capture per transaction, in order, so the duplicate guard sees earlier ones.
-    // A single text transaction keeps the full original message; otherwise each gets its own line.
-    const keepText = !item.image && found.length === 1
-    for (const [i, f] of found.entries()) {
-      const text = keepText ? item.text : f.line
-      let targetId = id
-      if (i === 0) await db.captures.update(id, { text, image: undefined })
-      else targetId = await addCapture({ origin: item.origin, text, receivedAt: item.receivedAt, groupId: id, groupIndex: i })
-      await applySuggestion(targetId, item.receivedAt, text, f.suggestion, env)
-    }
+    await oneAtATime(async () => {
+      if (found.length === 0) {
+        await applySuggestion(id, item.receivedAt, item.text, { isTransaction: false, type: 'expense', amount: 0, confidence: 0.95 }, env)
+        return
+      }
+      // One capture per transaction, in order, so the duplicate guard sees earlier ones.
+      // A single text transaction keeps the full original message; otherwise each gets its own line.
+      const keepText = !item.image && found.length === 1
+      for (const [i, f] of found.entries()) {
+        const text = keepText ? item.text : f.line
+        let targetId = id
+        if (i === 0) await db.captures.update(id, { text, image: undefined })
+        else targetId = await addCapture({ origin: item.origin, text, receivedAt: item.receivedAt, groupId: id, groupIndex: i })
+        await applySuggestion(targetId, item.receivedAt, text, f.suggestion, env)
+      }
+    })
   } catch (err) {
     await db.captures.update(id, {
       status: 'failed',
@@ -173,15 +195,21 @@ export async function dismissCapture(id: string): Promise<void> {
   await db.captures.update(id, { status: 'dismissed', autoHandled: false })
 }
 
-/** Undo an automatic save or dismissal: remove the transaction and send the capture to review. */
+/**
+ * Undo an automatic save or dismissal: remove the transaction and send the capture to review.
+ * Captures merged into one transfer share its transaction, so they all go back together.
+ */
 export async function undoAutoHandled(item: CaptureItem): Promise<void> {
-  await db.transaction('rw', [db.transactions, db.captures], async () => {
-    if (item.transactionId) await deleteTransaction(item.transactionId)
-    await db.captures.update(item.id, {
-      status: item.suggestion ? 'suggested' : 'pending',
+  const { transactionId } = item
+  const linked = transactionId ? await db.captures.filter((c) => c.transactionId === transactionId).toArray() : []
+  if (transactionId) await deleteTransaction(transactionId)
+  for (const capture of linked.some((c) => c.id === item.id) ? linked : [item, ...linked]) {
+    await db.captures.update(capture.id, {
+      status: capture.suggestion ? 'suggested' : 'pending',
       autoHandled: false,
       transactionId: undefined,
+      autoNote: undefined,
       reviewReason: 'Undone',
     })
-  })
+  }
 }

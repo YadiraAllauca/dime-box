@@ -1,4 +1,4 @@
-import { ChevronRight, Download, Eye, EyeOff, Repeat, Tags, Upload, type LucideIcon } from 'lucide-react'
+import { Bell, ChevronLeft, ChevronRight, Coins, CreditCard, Download, Eye, EyeOff, FileSpreadsheet, KeyRound, Repeat, Sparkles, Tags, Pencil, Upload, WalletCards, Wand2, Zap, type LucideIcon } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { format } from 'date-fns'
 import { Link } from 'react-router'
@@ -6,9 +6,11 @@ import { DATE_TIME_FORMAT } from '@/ui/DateField'
 import { exportBackupFile, parseBackup, restoreBackup } from '@/db/backup'
 import { useAccounts } from '@/db/hooks'
 import { setSetting, useSettings } from '@/db/settings'
-import { requestNotificationPermission } from '@/features/budgets/notify'
-import { Button, Card, Field, inputClass, Screen } from '@/ui/primitives'
+import { requestNotificationPermission } from '@/ui/notify'
+import { IconButton, inputClass } from '@/ui/primitives'
+import { useGoBack } from '@/ui/useGoBack'
 import { fallbackAccount } from '@/features/capture/autoDecision'
+import { NotificationCaptureSettings } from '@/features/capture/NotificationCaptureSettings'
 
 const MODELS = [
   { value: 'claude-opus-5-5', label: 'Claude Opus 5.5 (best accuracy)' },
@@ -24,30 +26,73 @@ const SHORTCUTS: ReadonlyArray<{ to: string; label: string; Icon: LucideIcon; ti
   { to: '/recurring', label: 'Recurring', Icon: Repeat, tile: 'bg-accent-soft' },
 ]
 
-/** A section: small muted heading outside the card. `list` drops the padding for edge-to-edge rows. */
-function Group({ title, children, list, className }: { title: string; children: ReactNode; list?: boolean; className?: string }) {
+/** A section: small uppercase heading outside a card of edge-to-edge rows. */
+function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title}>
-      <h2 className="mb-2 px-1 text-sm font-semibold text-muted">{title}</h2>
-      {list ? <div className="rounded-card bg-surface">{children}</div> : <Card className={className ?? 'space-y-4'}>{children}</Card>}
+      <h2 className="mb-2 px-1 text-xs font-bold tracking-[0.12em] text-muted uppercase">{title}</h2>
+      <div className="rounded-card bg-surface">{children}</div>
     </section>
   )
 }
 
-/** One-line setting: label on the left, its control on the right. */
-function Row({ label, htmlFor, children }: { label: string; htmlFor: string; children: ReactNode }) {
+const rowClass = 'flex min-h-14 w-full items-center gap-3 border-b border-line px-4 py-2.5 text-left font-medium first:rounded-t-card last:rounded-b-card last:border-b-0'
+
+function Tile({ Icon, tone = 'bg-chip' }: { Icon: LucideIcon; tone?: string }) {
   return (
-    <div className="flex min-h-14 items-center gap-3 border-b border-line px-5 last:border-b-0">
-      <label htmlFor={htmlFor} className="shrink-0 font-medium">{label}</label>
-      <div className="min-w-0 flex-1 text-right">{children}</div>
+    <span className={`grid size-9 shrink-0 place-items-center rounded-xl text-ink ${tone}`}>
+      <Icon className="size-[18px]" aria-hidden strokeWidth={2.25} />
+    </span>
+  )
+}
+
+/** One setting: icon and label on the left, its control on the right. `wide` gives the control more of the row. */
+function Row({ Icon, tone, label, hint, htmlFor, wide, children }: { Icon: LucideIcon; tone?: string; label: string; hint?: string; htmlFor: string; wide?: boolean; children: ReactNode }) {
+  return (
+    <div className={rowClass}>
+      <Tile Icon={Icon} tone={tone} />
+      <label htmlFor={htmlFor} className="min-w-0 flex-1">
+        {label}
+        {hint && <span className="block text-xs font-normal text-muted">{hint}</span>}
+      </label>
+      <div className={wide ? 'w-[48%] shrink-0' : 'shrink-0'}>{children}</div>
     </div>
   )
 }
 
-const inlineControl = 'w-full bg-transparent py-3 text-right text-[15px] text-muted outline-none focus:text-ink'
+/** A row that does something when tapped. */
+function ActionRow({ Icon, tone, label, to, onClick }: { Icon: LucideIcon; tone?: string; label: string } & ({ to: string; onClick?: undefined } | { to?: undefined; onClick: () => void })) {
+  const body = (
+    <>
+      <Tile Icon={Icon} tone={tone} />
+      <span className="flex-1">{label}</span>
+      <ChevronRight className="size-5 text-muted" aria-hidden />
+    </>
+  )
+  const cls = `${rowClass} focus-visible:outline-2 focus-visible:outline-ink active:bg-chip`
+  return to !== undefined ? <Link to={to} className={cls}>{body}</Link> : <button type="button" onClick={onClick} className={cls}>{body}</button>
+}
+
+function Switch({ id, checked, onChange }: { id: string; checked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <input
+      id={id}
+      type="checkbox"
+      role="switch"
+      aria-checked={checked}
+      checked={checked}
+      onChange={(e) => onChange(e.target.checked)}
+      className="relative block h-7 w-12 cursor-pointer appearance-none rounded-full bg-muted/30 transition-colors before:absolute before:top-0.5 before:left-0.5 before:size-6 before:rounded-full before:bg-surface before:shadow-sm before:transition-transform checked:bg-gain checked:before:translate-x-5"
+    />
+  )
+}
+
+const inlineControl = 'w-full bg-transparent py-2 text-right text-[15px] text-muted outline-none focus:text-ink'
+const inlineSelect = `${inlineControl} cursor-pointer truncate [text-align-last:right]`
 
 export function SettingsPage() {
   const s = useSettings()
+  const goBack = useGoBack()
   const accounts = useAccounts()
   const [showKey, setShowKey] = useState(false)
   const [status, setStatus] = useState<string>()
@@ -60,6 +105,14 @@ export function SettingsPage() {
       return setSetting('budgetNotifications', false)
     }
     await setSetting('budgetNotifications', on)
+  }
+  async function toggleCardReminders(on: boolean) {
+    setNotifyMsg(undefined)
+    if (on && !(await requestNotificationPermission())) {
+      setNotifyMsg('Notifications are blocked for Dime Box. Allow them in your phone settings, then try again.')
+      return setSetting('cardReminders', false)
+    }
+    await setSetting('cardReminders', on)
   }
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -76,29 +129,43 @@ export function SettingsPage() {
     }
   }
 
-  return (
-    <Screen back title="Settings">
-      <div className="space-y-6">
-        <section aria-label="Shortcuts">
-          <div className="rounded-card bg-surface">
-            {SHORTCUTS.map(({ to, label, Icon, tile }) => (
-              <Link key={to} to={to} className="flex items-center gap-3 border-b border-line px-4 py-3 font-medium first:rounded-t-card last:rounded-b-card last:border-b-0 focus-visible:outline-2 focus-visible:outline-ink">
-                <span className={`grid size-9 shrink-0 place-items-center rounded-xl text-ink ${tile}`}>
-                  <Icon className="size-[18px]" aria-hidden strokeWidth={2.25} />
-                </span>
-                <span className="flex-1">{label}</span>
-                <ChevronRight className="size-5 text-muted" aria-hidden />
-              </Link>
-            ))}
-          </div>
-        </section>
+  const initial = (s.displayName || 'D').slice(0, 1).toUpperCase()
 
-        <Group title="Profile" list>
-          <Row label="Name" htmlFor="set-name">
-            <input id="set-name" className={inlineControl} value={s.displayName} onChange={(e) => setSetting('displayName', e.target.value)} placeholder="Add your name" />
-          </Row>
-          <Row label="Currency" htmlFor="set-currency">
-            <select id="set-currency" className={`${inlineControl} cursor-pointer [text-align-last:right]`} value={s.baseCurrency} onChange={(e) => setSetting('baseCurrency', e.target.value)}>
+  return (
+    <div className="px-5 pt-6 pb-8">
+      <header className="flex items-center gap-3">
+        <IconButton label="Go back" onClick={() => goBack()} className="size-11">
+          <ChevronLeft className="size-5" />
+        </IconButton>
+        <h1 className="flex-1 text-center text-lg font-semibold">Settings</h1>
+        <span className="size-11" aria-hidden />
+      </header>
+      {/* The profile on the lead colour, as a card like the balance on Home. */}
+      <div className="mt-4 flex items-center gap-4 rounded-card bg-gain-soft p-5">
+        <span className="grid size-16 shrink-0 place-items-center rounded-full bg-surface text-2xl font-bold" aria-hidden>
+          {initial}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 border-b border-ink/20 focus-within:border-ink">
+            <input
+              id="set-name"
+              aria-label="Name"
+              className="w-full min-w-0 bg-transparent py-0.5 text-xl font-bold tracking-tight outline-none placeholder:text-ink/45"
+              value={s.displayName}
+              onChange={(e) => setSetting('displayName', e.target.value)}
+              placeholder="Add your name"
+              autoComplete="name"
+            />
+            <Pencil className="size-4 shrink-0 text-ink/60" aria-hidden />
+          </div>
+          <p className="mt-1 text-sm text-ink/70">{s.baseCurrency} · data stays on this phone</p>
+        </div>
+      </div>
+
+      <div className="mt-6 space-y-6">
+        <Group title="Profile">
+          <Row Icon={Coins} tone="bg-gain-tint" label="Currency" htmlFor="set-currency">
+            <select id="set-currency" className={inlineSelect} value={s.baseCurrency} onChange={(e) => setSetting('baseCurrency', e.target.value)}>
               {CURRENCIES.map((c) => (
                 <option key={c}>{c}</option>
               ))}
@@ -106,85 +173,91 @@ export function SettingsPage() {
           </Row>
         </Group>
 
-        <Group title="Budget alerts" className="space-y-2">
-          <label className="flex items-center justify-between gap-3 font-medium">
-            Notify me on this phone
-            <input
-              type="checkbox"
-              className="size-5 accent-ink"
-              checked={s.budgetNotifications}
-              onChange={(e) => void toggleBudgetNotifications(e.target.checked)}
-            />
-          </label>
-          <p className="text-sm text-muted">The app always shows an alert at 80% and when a budget goes over. This also sends a phone notification.</p>
-          {notifyMsg && <p role="alert" className="text-sm font-medium text-loss">{notifyMsg}</p>}
+        <Group title="Manage">
+          {SHORTCUTS.map(({ to, label, Icon, tile }) => (
+            <ActionRow key={to} to={to} label={label} Icon={Icon} tone={tile} />
+          ))}
         </Group>
 
-        <Group title="AI">
-          <Field
-            label="Anthropic API key"
-            hint="Stored only on this phone and never included in backups. Captured text and your category names are sent to Claude to classify them."
-          >
-            <div className="relative">
-              <input
-                className={`${inputClass} pr-12`}
-                type={showKey ? 'text' : 'password'}
-                autoComplete="off"
-                spellCheck={false}
-                value={s.anthropicApiKey}
-                onChange={(e) => setSetting('anthropicApiKey', e.target.value.trim())}
-                placeholder="sk-ant-..."
-              />
-              <button
-                type="button"
-                aria-label={showKey ? 'Hide key' : 'Show key'}
-                onClick={() => setShowKey((v) => !v)}
-                className="absolute top-1/2 right-3 -translate-y-1/2 p-1 text-muted"
-              >
-                {showKey ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
-              </button>
-            </div>
-          </Field>
-          <Field label="Model">
-            <select className={inputClass} value={s.aiModel} onChange={(e) => setSetting('aiModel', e.target.value)}>
-              {MODELS.map((m) => (
-                <option key={m.value} value={m.value}>{m.label}</option>
-              ))}
-            </select>
-          </Field>
-          <label className="flex items-center gap-3 text-[15px]">
-            <input type="checkbox" className="size-5 accent-ink" checked={s.aiAutoClassify} onChange={(e) => setSetting('aiAutoClassify', e.target.checked)} />
-            Classify new captures automatically
-          </label>
-          <label className="flex items-start gap-3 text-[15px]">
-            <input type="checkbox" className="mt-0.5 size-5 accent-ink" checked={s.autoSaveCaptures} onChange={(e) => setSetting('autoSaveCaptures', e.target.checked)} />
-            <span>
-              Save captured transactions automatically
-              <span className="block text-xs text-muted">When Claude is confident. Unclear ones wait in the inbox, and you can undo for 7 days.</span>
-            </span>
-          </label>
-          <Field label="Default account for captures" hint="Used when the message doesn't say which card or account was used.">
-            <select className={inputClass} value={s.captureAccountId} onChange={(e) => setSetting('captureAccountId', e.target.value)}>
-              <option value="">Automatic: {fallbackAccount(accounts)?.name ?? 'none'}</option>
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>{a.name}</option>
-              ))}
-            </select>
-          </Field>
-        </Group>
-
-        <Group title="Backup" className="space-y-3">
-          <p className="text-sm text-muted">
-            Your data lives only on this phone. Export a backup to keep it safe or to move it to another phone, then import it there.
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="gain" onClick={() => exportBackupFile()}>
-              <Download className="size-5" /> Export
-            </Button>
-            <Button variant="ghost" onClick={() => fileRef.current?.click()}>
-              <Upload className="size-5" /> Import
-            </Button>
+        <div>
+          <Group title="Budget alerts">
+            <Row Icon={Bell} tone="bg-accent-soft" label="Notify me on this phone" htmlFor="set-notify">
+              <Switch id="set-notify" checked={s.budgetNotifications} onChange={(on) => void toggleBudgetNotifications(on)} />
+            </Row>
+          </Group>
+          <p className="mt-2 px-1 text-sm text-muted">The app always shows an alert at 80% and when a budget goes over. This also sends a phone notification.</p>
+          <div className="mt-4">
+            <Group title="Credit cards">
+              <Row Icon={CreditCard} tone="bg-accent-soft" label="Remind me to pay" htmlFor="set-card-reminders">
+                <Switch id="set-card-reminders" checked={s.cardReminders} onChange={(on) => void toggleCardReminders(on)} />
+              </Row>
+            </Group>
+            <p className="mt-2 px-1 text-sm text-muted">In the Android app: a notification when a card's statement closes, 3 days before it is due and on the due date. Home always shows cards that are due soon.</p>
           </div>
+          {notifyMsg && <p role="alert" className="mt-1 px-1 text-sm font-medium text-loss">{notifyMsg}</p>}
+        </div>
+
+        <div>
+          <Group title="AI">
+            <div className="border-b border-line px-4 py-3.5">
+              <label htmlFor="set-key" className="flex items-center gap-3 font-medium">
+                <Tile Icon={KeyRound} tone="bg-gain-tint" />
+                Anthropic API key
+              </label>
+              <div className="relative mt-2.5">
+                <input
+                  id="set-key"
+                  className={`${inputClass} pr-12`}
+                  type={showKey ? 'text' : 'password'}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={s.anthropicApiKey}
+                  onChange={(e) => setSetting('anthropicApiKey', e.target.value.trim())}
+                  placeholder="sk-ant-..."
+                />
+                <button
+                  type="button"
+                  aria-label={showKey ? 'Hide key' : 'Show key'}
+                  onClick={() => setShowKey((v) => !v)}
+                  className="absolute top-1/2 right-3 -translate-y-1/2 p-1 text-muted"
+                >
+                  {showKey ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
+                </button>
+              </div>
+            </div>
+            <Row Icon={Sparkles} tone="bg-gain-tint" label="Model" htmlFor="set-model" wide>
+              <select id="set-model" className={inlineSelect} value={s.aiModel} onChange={(e) => setSetting('aiModel', e.target.value)}>
+                {MODELS.map((m) => (
+                  <option key={m.value} value={m.value}>{m.label}</option>
+                ))}
+              </select>
+            </Row>
+            <Row Icon={Wand2} tone="bg-gain-tint" label="Classify new captures automatically" htmlFor="set-classify">
+              <Switch id="set-classify" checked={s.aiAutoClassify} onChange={(on) => setSetting('aiAutoClassify', on)} />
+            </Row>
+            <Row Icon={Zap} tone="bg-gain-tint" label="Save captured transactions automatically" hint="When Claude is confident. Unclear ones wait in the inbox, and you can undo for 7 days." htmlFor="set-autosave">
+              <Switch id="set-autosave" checked={s.autoSaveCaptures} onChange={(on) => setSetting('autoSaveCaptures', on)} />
+            </Row>
+            <Row Icon={WalletCards} tone="bg-gain-tint" label="Default account for captures" hint="Used when the message doesn't say which card or account was used." htmlFor="set-account" wide>
+              <select id="set-account" className={inlineSelect} value={s.captureAccountId} onChange={(e) => setSetting('captureAccountId', e.target.value)}>
+                <option value="">Automatic: {fallbackAccount(accounts)?.name ?? 'none'}</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>{a.name}</option>
+                ))}
+              </select>
+            </Row>
+          </Group>
+          <p className="mt-2 px-1 text-sm text-muted">The key is stored only on this phone and never included in backups. Captured text and your category names are sent to Claude to classify them.</p>
+        </div>
+
+        <NotificationCaptureSettings />
+
+        <div>
+          <Group title="Backup">
+            <ActionRow Icon={Download} tone="bg-gain-soft" label="Export backup" onClick={() => void exportBackupFile()} />
+            <ActionRow Icon={Upload} label="Restore a backup" onClick={() => fileRef.current?.click()} />
+            <ActionRow Icon={FileSpreadsheet} label="Import from CSV" to="/settings/import" />
+          </Group>
           <input
             ref={fileRef}
             type="file"
@@ -196,13 +269,12 @@ export function SettingsPage() {
               e.target.value = ''
             }}
           />
-          {status && <output className="block text-sm font-medium">{status}</output>}
-          <Link to="/settings/import" className="flex items-center justify-between rounded-tile bg-chip px-4 py-3 text-sm font-semibold">
-            Import from CSV
-            <ChevronRight className="size-5" />
-          </Link>
-        </Group>
+          {status && <output className="mt-2 block px-1 text-sm font-medium">{status}</output>}
+          <p className="mt-2 px-1 text-sm text-muted">
+            Your data lives only on this phone. Export a backup to keep it safe or to move it to another phone, then restore it there.
+          </p>
+        </div>
       </div>
-    </Screen>
+    </div>
   )
 }

@@ -6,6 +6,18 @@ export type CategoryKind = 'income' | 'expense'
 /** `loan` is the single internal account that holds money lent to others; it is never picked by the user. */
 export type AccountKind = 'cash' | 'bank' | 'card' | 'savings' | 'wallet' | 'other' | 'loan'
 
+/** Billing settings of a credit card account, see `domain/cards.ts`. */
+export interface CardSettings {
+  /** Day of the month the statement closes, 1–31 (a shorter month closes on its last day). Set together with `dueDay`. */
+  closingDay?: number
+  /** Day of the month the statement is due, 1–31. */
+  dueDay?: number
+  /** Account that usually pays the card. */
+  payFromAccountId?: string
+  /** Credit limit, minor units. */
+  creditLimit?: Minor
+}
+
 export interface Account {
   id: string
   name: string
@@ -14,6 +26,8 @@ export interface Account {
   initialBalance: Minor
   /** Last 4 digits shown on the card tile, optional. */
   mask?: string
+  /** Only on accounts of kind `card`. */
+  card?: CardSettings
   archived: boolean
   createdAt: number
 }
@@ -218,6 +232,8 @@ export interface CaptureItem {
   groupIndex?: number
   /** Saved or dismissed by auto-save rather than by the user. */
   autoHandled?: boolean
+  /** Why it was ignored or merged automatically, when that isn't obvious (transfers between own accounts). */
+  autoNote?: string
   transactionId?: string
 }
 

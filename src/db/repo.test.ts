@@ -2,7 +2,7 @@ import type { Transaction } from '@/domain/types'
 import { db } from './db'
 import { balances, splitBalances, totals } from '@/domain/ledger'
 import { loanStatus } from '@/domain/loans'
-import { addDebtPayment, addLoan, addLoanPayment, addTransaction, closeLoan, deleteAccount, deleteDebt, deleteLoan, deleteRecurring, deleteTempBudget, deleteTransaction, runRecurring, saveAccount, saveDebt, saveGoal, saveRecurring, saveTempBudget, updateLoan, updateTransaction } from './repo'
+import { addDebtPayment, addLoan, addLoanPayment, addTransaction, closeLoan, deleteAccount, deleteDebt, deleteLoan, deleteRecurring, deleteTempBudget, deleteTransaction, payCard, runRecurring, saveAccount, saveDebt, saveGoal, saveRecurring, saveTempBudget, updateLoan, updateTransaction } from './repo'
 import { getSettings, setSetting } from './settings'
 
 const tx = (p: Partial<Transaction> & Pick<Transaction, 'id' | 'type' | 'accountId'>): Transaction => ({
@@ -327,5 +327,52 @@ describe('goals', () => {
     const id = await saveGoal({ name: ' Trip ', target: 300_000 })
     expect(await db.goals.get(id)).toMatchObject({ name: 'Trip', target: 300_000 })
     await expect(saveGoal({ name: 'House', target: 0 })).rejects.toThrow(/above zero/)
+  })
+})
+
+describe('credit cards', () => {
+  const base = { currency: 'USD', initialBalance: 0, archived: false }
+
+  async function cards() {
+    await db.delete()
+    await db.open()
+    await db.accounts.clear()
+    const bank = await saveAccount({ ...base, kind: 'bank', name: 'Bank' })
+    const cash = await saveAccount({ ...base, kind: 'cash', name: 'Cash' })
+    const visa = await saveAccount({ ...base, kind: 'card', name: 'Visa', card: { closingDay: 15, dueDay: 5, payFromAccountId: bank, creditLimit: 200_000 } })
+    return { bank, cash, visa }
+  }
+
+  it('stores card settings on cards only and checks them', async () => {
+    const { bank, visa } = await cards()
+    expect((await db.accounts.get(visa))?.card).toEqual({ closingDay: 15, dueDay: 5, payFromAccountId: bank, creditLimit: 200_000 })
+    const plain = await saveAccount({ ...base, kind: 'bank', name: 'Other', card: { closingDay: 15, dueDay: 5 } })
+    expect(await db.accounts.get(plain)).not.toHaveProperty('card')
+    const card = (c: NonNullable<Parameters<typeof saveAccount>[0]['card']>) => saveAccount({ ...base, id: visa, kind: 'card', name: 'Visa', card: c })
+    await expect(card({ closingDay: 15 })).rejects.toThrow('both')
+    await expect(card({ closingDay: 32, dueDay: 5 })).rejects.toThrow('between 1 and 31')
+    await expect(card({ creditLimit: 0 })).rejects.toThrow('credit limit')
+    await expect(card({ payFromAccountId: visa })).rejects.toThrow('another account')
+    await card({})
+    expect(await db.accounts.get(visa)).not.toHaveProperty('card')
+  })
+
+  it('pays a card with a transfer, leaving expenses untouched', async () => {
+    const { bank, visa } = await cards()
+    await db.transactions.add(tx({ id: 'buy', type: 'expense', accountId: visa, amount: 32_000 }))
+    await payCard(visa, { amount: 32_000, accountId: bank, date: 5 })
+    const all = await db.transactions.toArray()
+    expect(all.find((t) => t.type === 'transfer')).toMatchObject({ accountId: bank, toAccountId: visa, amount: 32_000, date: 5 })
+    expect(totals(all).expense).toBe(32_000)
+    const b = balances(await db.accounts.toArray(), all)
+    expect([b.get(visa), b.get(bank)]).toEqual([0, -32_000])
+    await expect(payCard(visa, { amount: 1, accountId: visa, date: 5 })).rejects.toThrow('Pick the account')
+    await expect(payCard(bank, { amount: 1, accountId: visa, date: 5 })).rejects.toThrow('Card not found')
+  })
+
+  it('clears the paying account of a card when that account is deleted', async () => {
+    const { bank, visa } = await cards()
+    await deleteAccount(bank, { kind: 'delete' })
+    expect((await db.accounts.get(visa))?.card).toEqual({ closingDay: 15, dueDay: 5, creditLimit: 200_000 })
   })
 })

@@ -19,3 +19,6 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Local Capacitor plugin and notification listener: found by name and by annotation at runtime.
+-keep class app.dimebox.notifications.** { *; }

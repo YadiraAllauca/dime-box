@@ -116,6 +116,24 @@ describe('backup round-trip', () => {
     expect([old.debts, old.goals]).toEqual([[], []])
   })
 
+  it('carries card settings, drops a paying account it does not have, and accepts older backups', async () => {
+    const bank = (await source.accounts.toArray())[0]!
+    const base = { kind: 'card' as const, currency: 'USD', initialBalance: 0, archived: false, createdAt: 0 }
+    await source.accounts.bulkAdd([
+      { ...base, id: 'visa', name: 'Visa', card: { closingDay: 15, dueDay: 5, payFromAccountId: bank.id, creditLimit: 200_000 } },
+      { ...base, id: 'amex', name: 'Amex', card: { closingDay: 31, dueDay: 20, payFromAccountId: 'gone' } },
+    ])
+    const backup = await createBackup(source)
+    await restoreBackup(parseBackup(JSON.stringify(backup)), target)
+    expect((await target.accounts.get('visa'))?.card).toEqual({ closingDay: 15, dueDay: 5, payFromAccountId: bank.id, creditLimit: 200_000 })
+    expect((await target.accounts.get('amex'))?.card).toEqual({ closingDay: 31, dueDay: 20 })
+
+    const old = { ...backup, data: { ...backup.data, accounts: backup.data.accounts.map(({ card: _c, ...a }) => a) } }
+    expect(parseBackup(JSON.stringify(old)).data.accounts.every((a) => a.card === undefined)).toBe(true)
+    const bad = { ...backup, data: { ...backup.data, accounts: [{ ...base, id: 'x', name: 'X', card: { closingDay: 40 } }] } }
+    expect(() => parseBackup(JSON.stringify(bad))).toThrow('valid Dime Box backup')
+  })
+
   it('rejects files that are not backups', () => {
     expect(() => parseBackup('{"hello":1}')).toThrow(/not a valid Dime Box backup/)
     expect(() => parseBackup('nope')).toThrow(/not valid JSON/)

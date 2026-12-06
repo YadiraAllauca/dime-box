@@ -15,6 +15,15 @@ const account = z.object({
   currency: z.string().length(3),
   initialBalance: minor,
   mask: z.string().optional(),
+  // Absent in backups made before card settings existed.
+  card: z
+    .object({
+      closingDay: z.number().int().min(1).max(31).optional(),
+      dueDay: z.number().int().min(1).max(31).optional(),
+      payFromAccountId: z.string().optional(),
+      creditLimit: minor.positive().optional(),
+    })
+    .optional(),
   archived: z.boolean(),
   createdAt: z.number(),
 })
@@ -216,7 +225,15 @@ export async function restoreBackup(backup: Backup, database: DimeBoxDB = db): P
         (k) => !DEVICE_ONLY_SETTING_KEYS.has(k),
       )
       await database.settings.bulkDelete(settingKeys)
-      await database.accounts.bulkAdd(data.accounts)
+      // A card can't be paid from an account the backup doesn't have.
+      const accountIds = new Set(data.accounts.map((a) => a.id))
+      await database.accounts.bulkAdd(
+        data.accounts.map((a) => {
+          if (!a.card?.payFromAccountId || accountIds.has(a.card.payFromAccountId)) return a
+          const { payFromAccountId: _gone, ...card } = a.card
+          return { ...a, card }
+        }),
+      )
       await database.categories.bulkAdd(data.categories)
       await database.transactions.bulkAdd(data.transactions)
       await database.budgets.bulkAdd(data.budgets)

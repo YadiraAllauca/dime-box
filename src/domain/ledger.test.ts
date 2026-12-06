@@ -1,4 +1,4 @@
-import { accountBalance, balances, filterTransactions, budgetProgress, monthlySeries, monthPeriod, pendingBudgetAlerts, spentByCategory, splitBalances, totals } from './ledger'
+import { accountBalance, balances, filterTransactions, budgetProgress, incomeUse, monthlySeries, monthPeriod, pendingBudgetAlerts, spentByCategory, splitBalances, totals } from './ledger'
 import type { Account, Budget, Transaction } from './types'
 
 const acc = (id: string, initial = 0): Account => ({
@@ -156,5 +156,17 @@ describe('pendingBudgetAlerts', () => {
 
   it('ignores budgets that are ok', () => {
     expect(pendingBudgetAlerts([budgetProgress(b(100_000), txs, now)], new Set(), now).alerts).toHaveLength(0)
+  })
+})
+
+describe('incomeUse', () => {
+  it('gives the share of income spent and kept', () => {
+    expect(incomeUse({ income: 100_000, expense: 72_000 })).toEqual({ spent: 72, kept: 28 })
+    expect(incomeUse({ income: 100_000, expense: 128_000 })).toEqual({ spent: 128, kept: 0 })
+    expect(incomeUse({ income: 100_000, expense: 0 })).toEqual({ spent: 0, kept: 100 })
+  })
+
+  it('has no answer without income', () => {
+    expect(incomeUse({ income: 0, expense: 5_000 })).toBeUndefined()
   })
 })

@@ -4,7 +4,7 @@ import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, type LucideIcon
 import { useMemo, useState } from 'react'
 import { useCategoryMap, useTransactions } from '@/db/hooks'
 import { useSettings } from '@/db/settings'
-import { monthlySeries, monthPeriod, spentByCategory, totals, yearPeriod } from '@/domain/ledger'
+import { incomeUse, monthlySeries, monthPeriod, spentByCategory, totals, yearPeriod } from '@/domain/ledger'
 import { formatMoney } from '@/domain/money'
 import { categoryFill } from '@/ui/categoryColors'
 import { IconButton, IconTile, Screen } from '@/ui/primitives'
@@ -30,6 +30,8 @@ export function ReportsPage() {
     () => [...spentByCategory(yearTxs, period, flow).entries()].sort((a, b) => b[1] - a[1]),
     [yearTxs, period, flow],
   )
+  const use = incomeUse(sum)
+  const top = flow === 'expense' ? byCategory[0] : undefined
   const flowTotal = flow === 'expense' ? sum.expense : sum.income
   const max = byCategory[0]?.[1] ?? 0
   const step = (dir: 1 | -1) => setCursor((d) => (scope === 'month' ? addMonths(d, dir) : addYears(d, dir)))
@@ -68,6 +70,23 @@ export function ReportsPage() {
                 ? 'Nothing recorded yet.'
                 : 'You spent exactly what you earned.'}
         </p>
+        {use && (
+          <div className="mt-4">
+            {/* One ratio, so a two-part bar: spent, then what was kept. The text under it carries the numbers. */}
+            <div className="flex h-3 gap-0.5" aria-hidden>
+              <span className={clsx('rounded-full', use.spent > 100 ? 'bg-loss' : 'bg-accent', use.spent > 0 && 'min-w-3')} style={{ width: `${Math.min(use.spent, 100)}%` }} />
+              {use.kept > 0 && <span className="min-w-3 flex-1 rounded-full bg-gain-soft" />}
+            </div>
+            <p className="mt-1.5 flex justify-between gap-3 text-xs text-muted">
+              <span>
+                <b className={clsx('font-semibold', use.spent > 100 ? 'text-loss' : 'text-ink')}>{use.spent}%</b> of income spent
+              </span>
+              <span>
+                <b className="font-semibold text-ink">{use.kept}%</b> kept
+              </span>
+            </p>
+          </div>
+        )}
         <fieldset className="mt-4 grid grid-cols-2 gap-1 rounded-tile bg-chip p-1">
           <legend className="sr-only">Show in chart</legend>
           <FlowTile label="Income" value={formatMoney(sum.income, currency)} active={flow === 'income'} tone="gain" onClick={() => setFlow('income')} Icon={ArrowDownLeft} />
@@ -93,6 +112,13 @@ export function ReportsPage() {
       {byCategory.length === 0 ? (
         <p className="mt-3 rounded-card bg-surface p-5 text-sm text-muted">No {flow} recorded in {scope === 'month' ? format(cursor, 'MMMM') : format(cursor, 'yyyy')}.</p>
       ) : (
+        <>
+        {top && (
+          <p className="mt-1 text-sm text-muted">
+            Most went to <b className="font-semibold text-ink">{categories.get(top[0])?.name ?? 'Unknown'}</b>: {flowTotal ? Math.round((top[1] / flowTotal) * 100) : 0}% of the spending
+            {sum.income > 0 && `, ${Math.round((top[1] * 100) / sum.income)}% of the income`}.
+          </p>
+        )}
         <ul className="mt-3 rounded-card bg-surface px-4">
           {byCategory.map(([id, value]) => {
             const c = categories.get(id)
@@ -119,6 +145,7 @@ export function ReportsPage() {
             )
           })}
         </ul>
+        </>
       )}
     </Screen>
   )

@@ -1,11 +1,15 @@
 import { clsx } from 'clsx'
-import { ChartColumn, House, PiggyBank, WalletCards } from 'lucide-react'
-import { useEffect } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router'
+import { ChartColumn, House, PiggyBank, Plus, WalletCards } from 'lucide-react'
+import { Fragment, useEffect, useState } from 'react'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { runRecurring } from '@/db/repo'
+import { useCardReminders } from '@/features/accounts/useCardReminders'
+import { onNotificationOpened } from '@/ui/notify'
 import { useBudgetAlerts } from '@/features/budgets/alerts'
 import { BudgetAlertBanner } from '@/features/budgets/BudgetAlertBanner'
+import { drainNotifications, onNotificationCaptured } from '@/features/capture/native'
 import { useBudgetProgress } from '@/features/budgets/useBudgetProgress'
+import { QuickAddSheet } from '@/features/home/QuickAddSheet'
 import { UpdatePrompt } from './UpdatePrompt'
 
 const TABS = [
@@ -22,6 +26,8 @@ export function Layout() {
   const { pathname } = useLocation()
   const focused = FOCUSED.some((r) => r.test(pathname))
   const { alerts, dismiss } = useBudgetAlerts()
+  // The quick add sheet belongs to the page it was opened on: picking an option navigates away and closes it.
+  const [addingAt, setAddingAt] = useState<string>()
   // No backend: recurring transactions are created when the app is opened or comes back to the front.
   useEffect(() => {
     const run = () => {
@@ -31,31 +37,65 @@ export function Layout() {
     document.addEventListener('visibilitychange', run)
     return () => document.removeEventListener('visibilitychange', run)
   }, [])
+  // Android app: bring in the bank notifications queued while the app was closed, and new ones as they arrive.
+  useEffect(() => {
+    const drain = () => {
+      if (document.visibilityState === 'visible') void drainNotifications().catch(() => {})
+    }
+    drain()
+    document.addEventListener('visibilitychange', drain)
+    const stop = onNotificationCaptured(drain)
+    return () => {
+      document.removeEventListener('visibilitychange', drain)
+      stop()
+    }
+  }, [])
+
+  // Android app: keep card reminders scheduled, and open the card when one is tapped.
+  useCardReminders()
+  const navigate = useNavigate()
+  useEffect(() => onNotificationOpened((path) => void navigate(path)), [navigate])
 
   const overCount = useBudgetProgress().filter((p) => p.status === 'over').length
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-[480px] flex-col">
       <BudgetAlertBanner alerts={alerts} onDismiss={dismiss} />
-      <main className={clsx('flex-1', !focused && 'pb-24')}>
+      <main className={clsx('flex-1', !focused && 'pb-28')}>
         <Outlet />
       </main>
       {!focused && (
         <nav
           aria-label="Main"
-          className="pb-safe fixed inset-x-0 bottom-0 z-20 mx-auto max-w-[480px] rounded-t-card bg-surface px-4 pt-3 shadow-[0_-1px_0_var(--color-line)]"
+          className="pb-safe pointer-events-none fixed inset-x-0 bottom-0 z-20 mx-auto max-w-[480px] px-4"
         >
-          <ul className="flex justify-around">
-            {TABS.map(({ to, label, icon: Icon, end }) => {
+          {/* Floating pill: the page scrolls behind and around it. */}
+          <ul className="pointer-events-auto flex items-center justify-around rounded-full bg-surface px-2 py-2 shadow-[0_8px_28px_rgb(29_28_34/0.12)]">
+            {TABS.map(({ to, label, icon: Icon, end }, i) => {
               const badge = to === '/budgets' && overCount > 0 ? overCount : 0
               return (
-                <li key={to}>
+                <Fragment key={to}>
+                {i === TABS.length / 2 && (
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => setAddingAt(pathname)}
+                      aria-label="Add transaction"
+                      aria-haspopup="dialog"
+                      // Raised out of the pill: the one action on the bar, so it must not read as a fifth tab.
+                      className="-mt-6 grid size-14 place-items-center rounded-full bg-accent text-ink shadow-[0_6px_16px_rgb(29_28_34/0.16)] ring-4 ring-surface transition-transform duration-150 active:scale-90 active:shadow-[0_2px_6px_rgb(29_28_34/0.14)]"
+                    >
+                      <Plus className="size-7" strokeWidth={2.75} />
+                    </button>
+                  </li>
+                )}
+                <li>
                   <NavLink
                     to={to}
                     end={end}
                     aria-label={badge ? `${label}, ${badge} over budget` : label}
                     className={({ isActive }) =>
-                      clsx('relative grid size-12 place-items-center rounded-full transition-colors', isActive ? 'bg-ink text-white' : 'text-muted')
+                      clsx('relative grid size-12 place-items-center rounded-full transition-colors', isActive ? 'bg-chip text-ink' : 'text-muted')
                     }
                   >
                     <Icon className="size-6" strokeWidth={2.25} />
@@ -66,11 +106,13 @@ export function Layout() {
                     )}
                   </NavLink>
                 </li>
+                </Fragment>
               )
             })}
           </ul>
         </nav>
       )}
+      <QuickAddSheet open={addingAt === pathname} onClose={() => setAddingAt(undefined)} />
       <UpdatePrompt />
     </div>
   )

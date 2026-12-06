@@ -53,7 +53,7 @@ export function CapturePage() {
         <AutoList title="Added automatically" items={autoSaved} action="Undo" currency={settings.baseCurrency} />
       )}
       {ignored.length > 0 && (
-        <AutoList title="Ignored (not transactions)" items={ignored} action="Restore" currency={settings.baseCurrency} />
+        <AutoList title="Ignored" items={ignored} action="Restore" currency={settings.baseCurrency} />
       )}
     </Screen>
   )
@@ -76,12 +76,15 @@ function AutoList({ title, items, action, currency }: { title: string; items: Ca
                   <>
                     <p className="truncate font-medium">{s.payee ?? category?.name ?? 'Transaction'}</p>
                     <p className="truncate text-sm text-muted">
-                      {category?.name ? `${category.name}, ` : ''}
+                      {item.autoNote ? `${item.autoNote}, ` : category?.name ? `${category.name}, ` : ''}
                       {formatDistanceToNow(item.receivedAt, { addSuffix: true })}
                     </p>
                   </>
                 ) : (
-                  <p className="line-clamp-2 text-sm">{item.text}</p>
+                  <>
+                    <p className="line-clamp-2 text-sm">{item.text}</p>
+                    <p className="text-xs text-muted">{item.autoNote ?? 'Not a transaction'}</p>
+                  </>
                 )}
               </div>
               {action === 'Undo' && s && (

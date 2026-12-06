@@ -9,6 +9,7 @@ import { amountInput, parseAmount } from '@/domain/money'
 import type { Account, AccountKind } from '@/domain/types'
 import { Button, Field, inputClass, Screen } from '@/ui/primitives'
 import { AmountField, FormActions, FormCard, FormError, FormGroup } from '@/ui/form'
+import { DayOfMonthPicker } from '@/features/debts/DayOfMonthPicker'
 import { ACCOUNT_KINDS } from './accountKinds'
 import { useGoBack } from '@/ui/useGoBack'
 
@@ -28,23 +29,45 @@ function AccountFormBody({ id, existing }: { id: string | undefined; existing: A
   const [initial, setInitial] = useState(amountInput(existing?.initialBalance))
   const [mask, setMask] = useState(existing?.mask ?? '')
   const [archived, setArchived] = useState(existing?.archived ?? false)
+  const [closingDay, setClosingDay] = useState(existing?.card?.closingDay ? String(existing.card.closingDay) : '')
+  const [dueDay, setDueDay] = useState(existing?.card?.dueDay ? String(existing.card.dueDay) : '')
+  const [payFrom, setPayFrom] = useState(existing?.card?.payFromAccountId ?? '')
+  const [limit, setLimit] = useState(amountInput(existing?.card?.creditLimit))
   const [error, setError] = useState<string>()
+  // A card is paid from money that exists: not another card, not itself.
+  const payers = useAccounts().filter((a) => a.id !== id && a.kind !== 'card')
 
   async function submit() {
     // Empty means it starts at zero.
     const initialBalance = initial.trim() ? parseAmount(initial) : 0
     if (!name.trim()) return setError('Give the account a name.')
     if (initialBalance === null) return setError('Starting balance is not a number.')
-    await saveAccount({
-      ...(id ? { id } : {}),
-      name: name.trim(),
-      kind,
-      currency: existing?.currency ?? baseCurrency,
-      initialBalance,
-      ...(mask.trim() ? { mask: mask.trim().slice(-4) } : {}),
-      archived,
-    })
-    goBack()
+    const creditLimit = limit.trim() ? parseAmount(limit) : undefined
+    if (kind === 'card' && creditLimit === null) return setError('Credit limit is not a number.')
+    try {
+      await saveAccount({
+        ...(id ? { id } : {}),
+        name: name.trim(),
+        kind,
+        currency: existing?.currency ?? baseCurrency,
+        initialBalance,
+        ...(mask.trim() ? { mask: mask.trim().slice(-4) } : {}),
+        ...(kind === 'card'
+          ? {
+              card: {
+                ...(closingDay ? { closingDay: Number(closingDay) } : {}),
+                ...(dueDay ? { dueDay: Number(dueDay) } : {}),
+                ...(payFrom ? { payFromAccountId: payFrom } : {}),
+                ...(creditLimit ? { creditLimit } : {}),
+              },
+            }
+          : {}),
+        archived,
+      })
+      goBack()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
   }
 
   return (
@@ -65,6 +88,33 @@ function AccountFormBody({ id, existing }: { id: string | undefined; existing: A
             </Field>
           </div>
           <p className="-mt-2 text-xs text-muted">What it held before you started tracking it. Use a minus sign for card debt.</p>
+
+          {kind === 'card' && (
+            <FormGroup title="Statement">
+              <div className="relative grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="card-closing" className="mb-1.5 block text-sm font-medium text-muted">Closes on</label>
+                  <DayOfMonthPicker id="card-closing" value={closingDay} onChange={setClosingDay} max={31} emptyLabel="Not set" legend="Closing day" />
+                </div>
+                <div>
+                  <label htmlFor="card-due" className="mb-1.5 block text-sm font-medium text-muted">Due on</label>
+                  <DayOfMonthPicker id="card-due" value={dueDay} onChange={setDueDay} max={31} emptyLabel="Not set" legend="Due day" />
+                </div>
+              </div>
+              <p className="-mt-2 text-xs text-muted">With both days set, the app works out what is due and reminds you to pay. Short months close on their last day.</p>
+              <Field label="Paid from (optional)">
+                <select className={inputClass} value={payFrom} onChange={(e) => setPayFrom(e.target.value)}>
+                  <option value="">Ask each time</option>
+                  {payers.map((a) => (
+                    <option key={a.id} value={a.id}>{a.name}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Credit limit (optional)">
+                <input className={inputClass} inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="0.00" />
+              </Field>
+            </FormGroup>
+          )}
 
           <FormGroup title="More">
             <Field label="Last 4 digits (optional)" hint="Helps match bank notifications to this account.">

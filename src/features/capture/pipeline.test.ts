@@ -124,3 +124,83 @@ describe('several transactions in one text', () => {
     expect(await db.captures.get(id)).toMatchObject({ status: 'dismissed', autoHandled: true })
   })
 })
+
+describe('transfers between own accounts', () => {
+  const at = new Date(2026, 11, 3, 10).getTime()
+  const sug = (p: Partial<CaptureSuggestion>): CaptureSuggestion => ({ isTransaction: true, type: 'expense', amount: 10_000, date: at, confidence: 0.95, ...p })
+
+  async function setup() {
+    const expense = (await db.categories.where('kind').equals('expense').first())!
+    const income = (await db.categories.where('kind').equals('income').first())!
+    for (const id of ['checking', 'savings']) {
+      await db.accounts.add({ id, name: id, kind: 'bank', currency: 'USD', initialBalance: 0, archived: false, createdAt: 0 })
+    }
+    const sent = sug({ categoryId: expense.id, accountId: 'checking', payee: 'Transfer sent' })
+    const received = sug({ type: 'income', categoryId: income.id, accountId: 'savings' })
+    return { sent, received }
+  }
+
+  async function notify(text: string, suggestion: CaptureSuggestion) {
+    mockOne(suggestion)
+    const id = await ingest({ origin: 'notification', text, sourceApp: 'Bank', receivedAt: at })
+    await classifyCapture(id)
+    return id
+  }
+
+  it('turns the two notifications into one transfer and undoes both together', async () => {
+    const { sent, received } = await setup()
+    const a = await notify('You sent $100.00 from account 1234', sent)
+    const b = await notify('You received $100.00 in account 5678', received)
+
+    const txs = await db.transactions.toArray()
+    expect(txs).toHaveLength(1)
+    expect(txs[0]).toMatchObject({ type: 'transfer', amount: 10_000, accountId: 'checking', toAccountId: 'savings', source: 'capture' })
+    expect(txs[0]).not.toHaveProperty('categoryId')
+    expect(txs[0]).not.toHaveProperty('payee')
+    expect(txs[0]!.note).toBe('You sent $100.00 from account 1234\nYou received $100.00 in account 5678')
+    const [first, second] = [(await db.captures.get(a))!, (await db.captures.get(b))!]
+    expect(first).toMatchObject({ status: 'accepted', transactionId: txs[0]!.id, autoNote: 'Merged into a transfer' })
+    expect(second).toMatchObject({ status: 'accepted', transactionId: txs[0]!.id, autoHandled: true, receivedAt: at })
+
+    await undoAutoHandled(second)
+    expect(await db.transactions.count()).toBe(0)
+    for (const id of [a, b]) {
+      const c = (await db.captures.get(id))!
+      expect(c).toMatchObject({ status: 'suggested', autoHandled: false, reviewReason: 'Undone' })
+      expect(c.transactionId).toBeUndefined()
+      expect(c.autoNote).toBeUndefined()
+    }
+  })
+
+  it('matches both sides when they are classified at the same time', async () => {
+    const { sent, received } = await setup()
+    mockOne(sent)
+    mockOne(received)
+    const a = await ingest({ origin: 'notification', text: 'You sent $100.00 from account 1234', receivedAt: at })
+    const b = await ingest({ origin: 'notification', text: 'You received $100.00 in account 5678', receivedAt: at })
+    await Promise.all([classifyCapture(a), classifyCapture(b)])
+    const txs = await db.transactions.toArray()
+    expect(txs.map((t) => t.type)).toEqual(['transfer'])
+  })
+
+  it('ignores the second notification when the transfer is already recorded', async () => {
+    const { received } = await setup()
+    await db.transactions.add({ id: 'tr', type: 'transfer', amount: 10_000, accountId: 'checking', toAccountId: 'savings', date: at, source: 'manual', createdAt: 0, updatedAt: 0 })
+    const id = await notify('You received $100.00 in account 5678', received)
+    expect(await db.transactions.count()).toBe(1)
+    const item = (await db.captures.get(id))!
+    expect(item).toMatchObject({ status: 'dismissed', autoHandled: true, autoNote: 'Already recorded as a transfer' })
+
+    await undoAutoHandled(item)
+    expect(await db.transactions.count()).toBe(1)
+    expect((await db.captures.get(id))?.status).toBe('suggested')
+  })
+
+  it('leaves a manual expense alone', async () => {
+    const { received } = await setup()
+    const expense = (await db.categories.where('kind').equals('expense').first())!
+    await db.transactions.add({ id: 'm', type: 'expense', amount: 10_000, accountId: 'checking', categoryId: expense.id, date: at, source: 'manual', createdAt: 0, updatedAt: 0 })
+    await notify('You received $100.00 in account 5678', received)
+    expect((await db.transactions.toArray()).map((t) => t.type).sort()).toEqual(['expense', 'income'])
+  })
+})

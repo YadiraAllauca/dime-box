@@ -114,6 +114,20 @@ export function totals(txs: readonly Transaction[], p?: Period): Totals {
   return { income, expense, net: income - expense }
 }
 
+export interface IncomeUse {
+  /** Expenses as a whole percentage of income; above 100 when more was spent than earned. */
+  spent: number
+  /** What is left of the income, as a percentage; never below zero. */
+  kept: number
+}
+
+/** How much of the income the expenses took. `undefined` without income. */
+export function incomeUse(t: Pick<Totals, 'income' | 'expense'>): IncomeUse | undefined {
+  if (t.income <= 0) return undefined
+  const spent = Math.round((t.expense * 100) / t.income)
+  return { spent, kept: Math.max(0, 100 - spent) }
+}
+
 export function spentByCategory(txs: readonly Transaction[], p: Period, type: 'income' | 'expense' = 'expense'): Map<string, Minor> {
   const map = new Map<string, Minor>()
   for (const t of txs) {
