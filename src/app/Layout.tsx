@@ -67,10 +67,10 @@ export function Layout() {
       {!focused && (
         <nav
           aria-label="Main"
-          className="pb-safe pointer-events-none fixed inset-x-0 bottom-0 z-20 mx-auto max-w-[480px] px-4"
+          // Docked to the bottom edge: the bar's own surface fills the home-indicator inset.
+          className="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-[480px] border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgb(29_28_34/0.06)]"
         >
-          {/* Floating pill: the page scrolls behind and around it. */}
-          <ul className="pointer-events-auto flex items-center justify-around rounded-full bg-surface px-2 py-2 shadow-[0_8px_28px_rgb(29_28_34/0.12)]">
+          <ul className="flex items-center justify-around px-4 py-2">
             {TABS.map(({ to, label, icon: Icon, end }, i) => {
               const badge = to === '/budgets' && overCount > 0 ? overCount : 0
               return (
@@ -82,7 +82,7 @@ export function Layout() {
                       onClick={() => setAddingAt(pathname)}
                       aria-label="Add transaction"
                       aria-haspopup="dialog"
-                      // Raised out of the pill: the one action on the bar, so it must not read as a fifth tab.
+                      // Raised out of the bar: the one action on it, so it must not read as a fifth tab.
                       className="-mt-6 grid size-14 place-items-center rounded-full bg-accent text-ink shadow-[0_6px_16px_rgb(29_28_34/0.16)] ring-4 ring-surface transition-transform duration-150 active:scale-90 active:shadow-[0_2px_6px_rgb(29_28_34/0.14)]"
                     >
                       <Plus className="size-7" strokeWidth={2.75} />
