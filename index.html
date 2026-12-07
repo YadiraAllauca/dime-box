@@ -8,8 +8,34 @@
     <meta name="theme-color" content="#f2f2ef" />
     <meta name="description" content="Private, on-device money tracker with AI categorization." />
     <title>Dime Box</title>
+    <!--
+      Launch splash, shown only in the installed app (Android build or PWA). It is inline so it paints before
+      the bundle loads. The tile matches the Android system splash (res/drawable/splash_icon.xml) in size and
+      position, so the hand-off is invisible; the name then fades in below. Removed by src/app/splash.ts.
+    -->
+    <style>
+      #splash { display: none; position: fixed; inset: 0; z-index: 100; background: #f3f1f8; transition: opacity 0.25s ease; }
+      .native #splash { display: block; }
+      @media (display-mode: standalone) { #splash { display: block; } }
+      #splash svg { position: absolute; top: 50%; left: 50%; width: 128px; height: 128px; margin: -64px 0 0 -64px; }
+      #splash p {
+        position: absolute; top: calc(50% + 88px); left: 0; right: 0; margin: 0; text-align: center;
+        font: 700 1.5rem/1 'Manrope Variable', ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.02em; color: #1d1c22;
+        opacity: 0; transform: translateY(6px); animation: splash-name 0.45s ease-out 0.35s forwards;
+      }
+      #splash.done { opacity: 0; pointer-events: none; }
+      @keyframes splash-name { to { opacity: 1; transform: none; } }
+      @media (prefers-reduced-motion: reduce) { #splash p { animation: none; opacity: 1; transform: none; } }
+    </style>
+    <script>
+      if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) document.documentElement.classList.add('native')
+    </script>
   </head>
   <body>
+    <div id="splash" aria-hidden="true">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#000"/><circle cx="256" cy="256" r="150" fill="#cbf33a"/><path d="M296 196a72 72 0 1 0 0 120M256 150v212" fill="none" stroke="#000" stroke-width="36" stroke-linecap="round"/></svg>
+      <p>Dime Box</p>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

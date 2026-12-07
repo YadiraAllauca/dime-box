@@ -36,3 +36,4 @@ android/app/build
 android/.gradle
 android/local.properties
 .vercel
+.context

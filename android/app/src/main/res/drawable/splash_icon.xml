@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  System splash icon: the Dime Box tile (public/favicon.svg) at 128dp, centred in the 288dp splash canvas.
+  The launch splash in index.html draws the same tile at the same size, so keep the two in step.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.09375"
+        android:scaleY="0.09375"
+        android:translateX="30"
+        android:translateY="30">
+        <path
+            android:fillColor="#000000"
+            android:pathData="M112,0h288a112,112 0 0,1 112,112v288a112,112 0 0,1 -112,112h-288a112,112 0 0,1 -112,-112v-288a112,112 0 0,1 112,-112z" />
+        <path
+            android:fillColor="#CBF33A"
+            android:pathData="M106,256a150,150 0 1,0 300,0a150,150 0 1,0 -300,0z" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#000000"
+            android:strokeWidth="36"
+            android:strokeLineCap="round"
+            android:pathData="M296,196a72,72 0 1,0 0,120M256,150v212" />
+    </group>
+</vector>

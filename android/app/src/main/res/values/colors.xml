@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same as the paper token in src/index.css. -->
+    <color name="paper">#F3F1F8</color>
+</resources>

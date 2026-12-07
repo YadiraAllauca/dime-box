@@ -59,7 +59,8 @@ export function Layout() {
   const overCount = useBudgetProgress().filter((p) => p.status === 'over').length
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-[480px] flex-col">
+    // Android draws the app under the status bar (edge to edge): keep content clear of it.
+    <div className="mx-auto flex min-h-dvh max-w-[480px] flex-col pt-[env(safe-area-inset-top)]">
       <BudgetAlertBanner alerts={alerts} onDismiss={dismiss} />
       <main className={clsx('flex-1', !focused && 'pb-28')}>
         <Outlet />

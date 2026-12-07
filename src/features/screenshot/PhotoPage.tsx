@@ -82,7 +82,7 @@ export function PhotoPage() {
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col bg-ink text-white">
+    <div className="fixed inset-0 z-40 flex flex-col bg-ink pt-[env(safe-area-inset-top)] text-white">
       <div className="flex items-center justify-between p-5">
         <button type="button" onClick={() => navigate('/', { replace: true })} className="rounded-full bg-white/15 px-4 py-2 text-sm font-semibold">
           Close

@@ -13,7 +13,8 @@
     "test:watch": "vitest",
     "check": "pnpm typecheck && pnpm lint && pnpm test",
     "android:sync": "pnpm build && cap sync android",
-    "android:open": "cap open android"
+    "android:open": "cap open android",
+    "android:install": "pnpm android:sync && cd android && ./gradlew installDebug"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
