@@ -1,11 +1,15 @@
 ## ADDED Requirements
 
 ### Requirement: Several mailboxes
-The app SHALL let the user add several Gmail accounts, each with its own name, bank addresses, script, URL and key. Mailboxes SHALL sync independently.
+The app SHALL let the user add up to 3 Gmail accounts, each with its own name, script, URL and key, and up to 3 bank addresses. Mailboxes SHALL sync independently.
 
 #### Scenario: Two banks, two Gmail accounts
 - **WHEN** one bank writes to one Gmail account, another bank writes to a second one, and both are connected
 - **THEN** one sync brings in the new movements of both
+
+#### Scenario: Limits reached
+- **WHEN** there are 3 Gmail accounts, or 3 addresses in one of them
+- **THEN** the app refuses to add another and says that one must be removed first
 
 #### Scenario: One fails
 - **WHEN** one mailbox's script can't be reached
@@ -21,6 +25,17 @@ The app SHALL write the script for a mailbox from its bank addresses and copy it
 #### Scenario: Clipboard refused
 - **WHEN** the browser refuses access to the clipboard
 - **THEN** the text is shown so the user can copy it by hand
+
+### Requirement: Continue on a computer
+On a phone that can share files, the app SHALL say that the script is easier to set up on a computer and offer to send both files, as text, through the phone's share sheet. The files MUST NOT contain the key. Copying them on the phone SHALL stay available.
+
+#### Scenario: Send by WhatsApp
+- **WHEN** the user taps "Send the two files" and chooses WhatsApp
+- **THEN** Code.gs, written for that mailbox's addresses, and appsscript.json are shared as two text files
+
+#### Scenario: Sharing not available
+- **WHEN** the browser can't share files
+- **THEN** the app shows the buttons to copy each file
 
 ### Requirement: Setup help
 The screen SHALL have an info button that lists every step of the setup in order, one short action each.

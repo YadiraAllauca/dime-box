@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { db } from '@/db/db'
 import type { EmailBox } from '@/domain/types'
-import { parseSender } from './emailScript'
+import { MAX_EMAIL_BOXES, MAX_SENDERS, parseSender } from './emailScript'
 import { classifyPendingEmails, IncomingCaptureSchema, storeCapture } from './pipeline'
 
 /**
@@ -61,8 +61,12 @@ async function requestPage({ url, key }: EmailConnection, since: number, pageTok
 
 export async function addEmailBox(): Promise<string> {
   const id = crypto.randomUUID()
-  const count = await db.emailBoxes.count()
-  await db.emailBoxes.add({ id, name: `E-mail ${count + 1}`, senders: [], createdAt: Date.now() })
+  // Counted and added in one transaction, so a double tap can't pass the limit.
+  await db.transaction('rw', [db.emailBoxes], async () => {
+    const count = await db.emailBoxes.count()
+    if (count >= MAX_EMAIL_BOXES) throw new Error(`You can add up to ${MAX_EMAIL_BOXES} Gmail accounts.`)
+    await db.emailBoxes.add({ id, name: `E-mail ${count + 1}`, senders: [], createdAt: Date.now() })
+  })
   return id
 }
 
@@ -75,8 +79,11 @@ export async function renameEmailBox(id: string, name: string): Promise<void> {
 export async function addSender(id: string, input: string): Promise<void> {
   const sender = parseSender(input)
   if (!sender) throw new Error('Enter only the address, like payments@bank.com.')
-  await db.emailBoxes.where('id').equals(id).modify((box) => {
-    if (!box.senders.includes(sender)) box.senders = [...box.senders, sender]
+  await db.transaction('rw', [db.emailBoxes], async () => {
+    const box = await db.emailBoxes.get(id)
+    if (!box || box.senders.includes(sender)) return
+    if (box.senders.length >= MAX_SENDERS) throw new Error(`You can add up to ${MAX_SENDERS} addresses for each Gmail.`)
+    await db.emailBoxes.update(id, { senders: [...box.senders, sender] })
   })
 }
 

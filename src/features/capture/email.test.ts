@@ -194,6 +194,26 @@ describe('several mailboxes', () => {
     expect(new Set(fetchMock.mock.calls.map(([url], i) => `${url} ${sent(i).key}`))).toEqual(new Set([`${URL_OK} ${KEY}`, `${URL_2} ${KEY_2}`]))
   })
 
+  it('allows three accounts at most, even when tapped at once', async () => {
+    const taps = await Promise.allSettled([1, 2, 3, 4].map(() => email.addEmailBox()))
+    expect(taps.filter((t) => t.status === 'fulfilled')).toHaveLength(2)
+    expect(await db.emailBoxes.count()).toBe(3)
+    await expect(email.addEmailBox()).rejects.toThrow('up to 3 Gmail accounts')
+    await email.removeEmailBox(box)
+    await email.addEmailBox()
+    expect(await db.emailBoxes.count()).toBe(3)
+  })
+
+  it('allows three senders in each account', async () => {
+    const other = await email.addEmailBox()
+    for (const name of ['a', 'b', 'c']) await email.addSender(box, `${name}@bank.test`)
+    await expect(email.addSender(box, 'd@bank.test')).rejects.toThrow('up to 3 addresses')
+    await email.addSender(box, 'A@bank.test') // already there: nothing to add, nothing to refuse
+    expect((await stored())?.senders).toEqual(['a@bank.test', 'b@bank.test', 'c@bank.test'])
+    await email.addSender(other, 'd@bank.test')
+    expect((await db.emailBoxes.get(other))?.senders).toEqual(['d@bank.test'])
+  })
+
   it('refuses the same script twice', async () => {
     await connected()
     await expect(email.connectEmailBox(await email.addEmailBox(), { url: URL_OK, key: KEY })).rejects.toThrow('already uses this script')

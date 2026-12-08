@@ -25,6 +25,8 @@
 - [x] 4.5 Tell Claude who sent the text, match the own account by direction, and classify e-mails left pending
 - [x] 4.6 Several mailboxes: `emailBoxes` table (Dexie v8) with migration test, independent sync, no repeated script
 - [x] 4.7 Settings → Bank e-mails: senders, script copied to the clipboard, URL and key per mailbox, info button
+- [x] 4.8 Send both files from the phone (share sheet, WhatsApp) to finish on a computer
+- [x] 4.9 Limits: 3 Gmail accounts and 3 addresses in each, enforced when saving
 
 ## 5. Tests and docs
 

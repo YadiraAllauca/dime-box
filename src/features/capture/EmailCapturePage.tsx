@@ -1,12 +1,13 @@
 import { clsx } from 'clsx'
 import { formatDistanceToNow } from 'date-fns'
-import { Check, ChevronDown, Copy, ExternalLink, Info, Loader2, Mail, Plus, RefreshCw, TriangleAlert, X } from 'lucide-react'
+import { Check, ChevronDown, ExternalLink, Info, Loader2, Mail, Plus, RefreshCw, Send, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useEmailBoxes } from '@/db/hooks'
 import type { EmailBox } from '@/domain/types'
 import { Button, Field, IconButton, inputClass, Screen } from '@/ui/primitives'
 import { addEmailBox, addSender, connectEmailBox, disconnectEmailBox, removeEmailBox, removeSender, renameEmailBox, syncEmails } from './email'
-import { buildScript, KNOWN_SENDERS, SCRIPT_MANIFEST } from './emailScript'
+import { CopyRow } from './CopyRow'
+import { buildScript, KNOWN_SENDERS, MAX_EMAIL_BOXES, MAX_SENDERS, SCRIPT_MANIFEST, scriptFiles, SETUP_STEPS } from './emailScript'
 
 const pill = 'inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full px-4 text-sm font-semibold transition-colors disabled:opacity-40'
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -18,6 +19,9 @@ export function EmailCapturePage() {
   const [help, setHelp] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [result, setResult] = useState<string>()
+
+  // Past the limit (a double tap) nothing is added, and the screen already says why.
+  const addBox = () => addEmailBox().catch(() => {})
 
   async function sync() {
     setSyncing(true)
@@ -49,7 +53,7 @@ export function EmailCapturePage() {
             <h2 className="text-2xl font-bold tracking-tight text-balance">Your bank already writes it down</h2>
             <p className="mt-2 text-[15px] text-ink/75">Dime Box can read the e-mails your bank sends for each payment and record them for you.</p>
           </Envelope>
-          <Button className="mt-3 w-full" onClick={() => void addEmailBox()}>Add a Gmail account</Button>
+          <Button className="mt-3 w-full" onClick={() => void addBox()}>Add a Gmail account</Button>
           <Button variant="ghost" className="mt-2 w-full" onClick={() => setHelp(true)}>See how it works</Button>
         </section>
       )}
@@ -67,9 +71,13 @@ export function EmailCapturePage() {
           <div className="space-y-5">
             {boxes.map((box) => <Mailbox key={box.id} box={box} />)}
           </div>
-          <Button variant="ghost" className="mt-5 w-full" onClick={() => void addEmailBox()}>
-            <Plus className="size-5" aria-hidden /> Add a Gmail account
-          </Button>
+          {boxes.length < MAX_EMAIL_BOXES ? (
+            <Button variant="ghost" className="mt-5 w-full" onClick={() => void addBox()}>
+              <Plus className="size-5" aria-hidden /> Add a Gmail account
+            </Button>
+          ) : (
+            <p className="mt-5 text-center text-sm text-muted">You have the maximum of {MAX_EMAIL_BOXES} Gmail accounts. Remove one to add another.</p>
+          )}
         </>
       )}
       <HelpSheet open={help} onClose={() => setHelp(false)} />
@@ -198,7 +206,8 @@ function Senders({ box }: { box: EmailBox }) {
     e.preventDefault()
     void add(value)
   }
-  const suggestions = KNOWN_SENDERS.filter((k) => !box.senders.includes(k.address))
+  const full = box.senders.length >= MAX_SENDERS
+  const suggestions = full ? [] : KNOWN_SENDERS.filter((k) => !box.senders.includes(k.address))
 
   return (
     <>
@@ -215,7 +224,8 @@ function Senders({ box }: { box: EmailBox }) {
           ))}
         </ul>
       )}
-      <form onSubmit={submit} className="relative mt-4">
+      {full && <p className="mt-3 text-sm text-muted">This is the maximum of {MAX_SENDERS} addresses. Remove one to add another.</p>}
+      <form onSubmit={submit} hidden={full} className="relative mt-4">
         <input
           aria-label="Bank's address"
           className={`${inputClass} pr-20`}
@@ -244,67 +254,65 @@ function Senders({ box }: { box: EmailBox }) {
   )
 }
 
-function CopyRow({ name, hint, text }: { name: string; hint: string; text: () => string }) {
-  const [state, setState] = useState<'idle' | 'copied' | 'refused'>('idle')
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text())
-      setState('copied')
-    } catch {
-      setState('refused')
-    }
-  }
+/** A touch phone that can share files. Google's script editor is hard to use there, so the files go to a computer. */
+function canSend(senders: readonly string[]): boolean {
+  if (!window.matchMedia?.('(pointer: coarse)').matches || senders.length === 0) return false
+  return navigator.canShare?.({ files: scriptFiles(senders) }) ?? false
+}
+
+function Script({ box, connected }: { box: EmailBox; connected: boolean }) {
+  const [copyHere, setCopyHere] = useState(false)
+  if (box.senders.length === 0) return <p className="text-sm text-muted">Add the bank's address in step 1 first. The script is written for it.</p>
+  const send = canSend(box.senders)
   return (
     <>
-      <div className="flex items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="font-medium">{name}</p>
-          <p className="text-sm text-muted">{hint}</p>
+      {send && <SendFiles senders={box.senders} />}
+      {send && !copyHere ? (
+        <button type="button" className="mt-1 min-h-11 w-full text-sm font-semibold text-muted" onClick={() => setCopyHere(true)}>Copy them on this phone instead</button>
+      ) : (
+        <div className={clsx('space-y-5', send && 'mt-5 border-t border-line pt-5')}>
+          <a href="https://script.google.com" target="_blank" rel="noreferrer" className={`${pill} w-full bg-chip`}>
+            Open script.google.com <ExternalLink className="size-4" aria-hidden />
+          </a>
+          <CopyRow name="Code.gs" hint="Replace everything in theirs" text={() => buildScript(box.senders)} />
+          {!connected && <CopyRow name="appsscript.json" hint="Show it in Project settings, paste, and save" text={() => SCRIPT_MANIFEST} />}
         </div>
-        <button type="button" aria-label={`Copy ${name}`} className={clsx(pill, 'min-w-26', state === 'copied' ? 'bg-gain-tint text-gain-ink' : 'bg-gain-soft')} onClick={() => void copy()}>
-          {state === 'copied' ? <Check className="size-4" strokeWidth={3} aria-hidden /> : <Copy className="size-4" aria-hidden />}
-          {state === 'copied' ? 'Copied' : 'Copy'}
-        </button>
-      </div>
-      <output className="sr-only">{state === 'copied' ? `${name} copied` : ''}</output>
-      {state === 'refused' && (
-        <div className="mt-2">
-          <p role="alert" className="text-sm font-medium">Your browser blocked copying. Select this text and copy it.</p>
-          <textarea readOnly aria-label={`Text of ${name}`} className="mt-2 h-36 w-full rounded-tile border border-line p-3 text-xs" value={text()} onFocus={(e) => e.target.select()} />
-        </div>
+      )}
+      {connected ? (
+        <p className="mt-5 text-sm text-muted">After changing addresses, paste Code.gs again. Then tap Deploy, Manage deployments, Edit, New version. The URL and key stay the same.</p>
+      ) : (
+        <dl className="mt-4 space-y-4 border-t border-line pt-5 text-sm">
+          {SETUP_STEPS.filter((s) => s.run || (send && !copyHere && s.paste)).map((s) => (
+            <div key={s.title}>
+              <dt className="text-[15px] font-medium">{s.title}</dt>
+              <dd className="mt-0.5 text-muted">{s.detail}</dd>
+            </div>
+          ))}
+        </dl>
       )}
     </>
   )
 }
 
-function Script({ box, connected }: { box: EmailBox; connected: boolean }) {
-  if (box.senders.length === 0) return <p className="text-sm text-muted">Add the bank's address in step 1 first. The script is written for it.</p>
+function SendFiles({ senders }: { senders: readonly string[] }) {
+  const [error, setError] = useState<string>()
+  async function send() {
+    setError(undefined)
+    try {
+      await navigator.share({ files: scriptFiles(senders) })
+    } catch (e) {
+      // Closing the share sheet is not a failure.
+      if (!(e instanceof DOMException && e.name === 'AbortError')) setError('The files could not be sent. Copy them on this phone instead.')
+    }
+  }
   return (
     <>
-      <p className="text-sm text-muted">
-        {connected
-          ? 'After changing addresses, paste Code.gs again. Then tap Deploy, Manage deployments, Edit, New version. The URL and key stay the same.'
-          : 'Sign in with the Gmail that gets the bank e-mails and create a new project.'}
-      </p>
-      <a href="https://script.google.com" target="_blank" rel="noreferrer" className={`${pill} mt-4 w-full bg-chip`}>
-        Open script.google.com <ExternalLink className="size-4" aria-hidden />
-      </a>
-      <div className="mt-5 space-y-5">
-        <CopyRow name="Code.gs" hint="Replace everything in theirs" text={() => buildScript(box.senders)} />
-        {!connected && <CopyRow name="appsscript.json" hint="Show it in Project settings, paste, and save" text={() => SCRIPT_MANIFEST} />}
-      </div>
-      {!connected && (
-        <dl className="mt-5 space-y-4 border-t border-line pt-5 text-sm">
-          <div>
-            <dt className="text-[15px] font-medium">Run checkSetup, then createKey</dt>
-            <dd className="mt-0.5 text-muted">Google warns that the app is not verified because it is yours: tap Advanced to continue. Allow it only to view your e-mail. If it asks to send or delete, stop. Run createKey once and copy the key from the log.</dd>
-          </div>
-          <div>
-            <dt className="text-[15px] font-medium">Deploy it as a web app</dt>
-            <dd className="mt-0.5 text-muted">Execute as: Me. Access: Anyone. Copy the URL that ends in /exec.</dd>
-          </div>
-        </dl>
-      )}
+      <p className="font-medium">It is easier on a computer</p>
+      <p className="mt-1 text-sm text-muted">Choose WhatsApp and send the two files to yourself. On the computer, open each one and copy all its text.</p>
+      <Button variant="gain" className="mt-4 w-full" onClick={() => void send()}>
+        <Send className="size-4" aria-hidden /> Send the two files
+      </Button>
+      {error && <p role="alert" className="mt-2 text-sm font-medium text-loss">{error}</p>}
     </>
   )
 }
@@ -356,18 +364,6 @@ function Connection({ box, connected, onConnected }: { box: EmailBox; connected:
   )
 }
 
-/** Every step that can't be skipped, in order, one action each. */
-const HELP = [
-  { title: "Add your bank's address", detail: 'The one its payment e-mails come from.' },
-  { title: 'Create a project at script.google.com', detail: 'Sign in with the Gmail that gets those e-mails.' },
-  { title: 'Paste Code.gs', detail: 'Copy it here and replace everything in theirs.' },
-  { title: 'Paste appsscript.json', detail: 'Turn on "Show appsscript.json" in Project settings to see it. Save both files.' },
-  { title: 'Run checkSetup', detail: 'Google warns that the app is not verified because it is yours: tap Advanced to continue. Allow it only to view your e-mail. If it asks to send or delete, stop.' },
-  { title: 'Run createKey, once', detail: 'Copy the key from the log and keep it private.' },
-  { title: 'Deploy it as a web app', detail: 'Execute as: Me. Access: Anyone. Copy the URL that ends in /exec.' },
-  { title: 'Paste the URL and key here', detail: 'Tap Connect. Only e-mails from then on are added.' },
-] as const
-
 function HelpSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -394,7 +390,7 @@ function HelpSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
       <div className="px-6 pb-8">
         <p className="text-[15px] text-muted">Your bank e-mails you each payment. Dime Box reads those e-mails and records them when you open the app.</p>
         <ol className="mt-6 space-y-4">
-          {HELP.map((step, i) => (
+          {SETUP_STEPS.map((step, i) => (
             <li key={step.title} className="flex gap-4">
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft font-bold" aria-hidden>{i + 1}</span>
               <span className="min-w-0 flex-1">
@@ -404,7 +400,7 @@ function HelpSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
             </li>
           ))}
         </ol>
-        <p className="mt-6 text-sm text-muted">You do this once for each Gmail. Each one has its own script, URL and key.</p>
+        <p className="mt-6 text-sm text-muted">Easier on a computer: step 2 of each account sends both files to your WhatsApp. You do this once for each Gmail.</p>
         <Button className="mt-5 w-full" onClick={onClose}>Got it</Button>
       </div>
     </dialog>

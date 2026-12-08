@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { db } from '@/db/db'
 import { EmailCapturePage } from './EmailCapturePage'
+import { buildScript, SCRIPT_MANIFEST } from './emailScript'
 
 beforeEach(async () => {
   await db.delete()
@@ -52,6 +53,45 @@ it('shows the script to copy by hand when the clipboard is refused', async () =>
   vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'))
   await user.click(await screen.findByRole('button', { name: 'Copy Code.gs' }))
   expect((await screen.findByLabelText<HTMLTextAreaElement>('Text of Code.gs')).value).toContain('a@bank.test')
+})
+
+it('on a phone, sends both files and can still copy them there', async () => {
+  const user = userEvent.setup()
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  const share = vi.fn<(data: ShareData) => Promise<void>>().mockResolvedValueOnce().mockRejectedValueOnce(new DOMException('', 'AbortError')).mockRejectedValueOnce(new Error('no'))
+  Object.assign(navigator, { canShare: () => true, share })
+  try {
+    await db.emailBoxes.add({ id: 'b', name: 'Bank', senders: ['a@bank.test'], createdAt: 1 })
+    render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <EmailCapturePage /> }])} />)
+    const send = await screen.findByRole('button', { name: 'Send the two files' })
+    await user.click(send)
+    const { files, ...rest } = share.mock.calls[0]![0]
+    expect(rest).toEqual({})
+    expect(files?.map((f) => f.name)).toEqual(['Code.gs.txt', 'appsscript.json.txt'])
+    expect(files?.map((f) => f.size)).toEqual([new Blob([buildScript(['a@bank.test'])]).size, new Blob([SCRIPT_MANIFEST]).size])
+
+    await user.click(send)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await user.click(send)
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be sent')
+    await user.click(screen.getByRole('button', { name: 'Copy them on this phone instead' }))
+    expect(screen.getByRole('button', { name: 'Copy Code.gs' })).toBeVisible()
+  } finally {
+    Reflect.deleteProperty(navigator, 'canShare')
+    Reflect.deleteProperty(navigator, 'share')
+  }
+})
+
+it('offers no way to add more than three accounts or three senders', async () => {
+  for (const id of ['1', '2', '3']) await db.emailBoxes.add({ id, name: `Bank ${id}`, senders: id === '1' ? ['a@x.test', 'b@x.test', 'c@x.test'] : [], createdAt: Number(id) })
+  render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <EmailCapturePage /> }])} />)
+  expect(await screen.findByText(/maximum of 3 Gmail accounts/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add a Gmail account' })).not.toBeInTheDocument()
+  const first = within(screen.getByRole('article', { name: 'Bank 1' }))
+  await userEvent.click(first.getByRole('button', { name: /Who writes to this Gmail/ }))
+  expect(first.getByText(/maximum of 3 addresses/)).toBeVisible()
+  expect(first.getByLabelText("Bank's address")).not.toBeVisible()
+  expect(first.queryByRole('button', { name: 'Deuna' })).not.toBeInTheDocument()
 })
 
 it('explains the steps from the info button', async () => {

@@ -1,6 +1,6 @@
 # E-mail capture: setup
 
-Dime Box can record the payments your bank e-mails you about. A small script in your own Google account picks out those e-mails, and Dime Box asks it for new ones when you open the app. Allow about 10 minutes.
+Dime Box can record the payments your bank e-mails you about. A small script in your own Google account picks out those e-mails, and Dime Box asks it for new ones when you open the app. Allow about 10 minutes. It is easier on a computer: on the phone, step 2 of each mailbox sends both files to your WhatsApp, as text files to open and copy there.
 
 Settings → Bank e-mails writes the script for you: add a Gmail account and its bank addresses there, then copy both files. The info button on that screen lists the same steps. Each Gmail account needs its own script, URL and key.
 
