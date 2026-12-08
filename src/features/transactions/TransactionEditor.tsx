@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import { db } from '@/db/db'
 import { useAccounts } from '@/db/hooks'
-import { addTransaction, deleteTransaction, updateTransaction } from '@/db/repo'
+import { addTransaction, deleteTransaction, unlinkDebtPayment, updateTransaction } from '@/db/repo'
 import { useSettings } from '@/db/settings'
 import { formatMoney } from '@/domain/money'
 import { canAssign, formatRange } from '@/domain/tempBudgets'
@@ -57,6 +57,8 @@ function EditorBody({ id, existing, initialType }: { id: string | undefined; exi
 
   const account = accountId ?? oldestAccount(accounts)?.id
   const tempBudgets = useLiveQuery(() => db.tempBudgets.toArray(), [])
+  const debtId = existing?.debtId
+  const debt = useLiveQuery(() => (debtId ? db.debts.get(debtId) : undefined), [debtId])
   const [openedAt] = useState(() => Date.now())
   // Budgets this expense can go in: running and covering its date. Its current link always stays listed.
   const budgetOptions = useMemo(() => {
@@ -169,6 +171,15 @@ function EditorBody({ id, existing, initialType }: { id: string | undefined; exi
           <Field label="Note">
             <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
           </Field>
+
+          {debt && id && (
+            <div className="flex items-center justify-between gap-3 rounded-tile bg-surface px-4 py-3">
+              <p className="min-w-0 text-sm">Counts as a payment to <span className="font-semibold">{debt.lender}</span></p>
+              <button type="button" className="shrink-0 rounded-full bg-chip px-4 py-2 text-sm font-semibold" onClick={() => unlinkDebtPayment(id)}>
+                Unlink
+              </button>
+            </div>
+          )}
 
           {error && <p role="alert" className="text-sm font-medium text-loss">{error}</p>}
           <Button variant={type === 'income' ? 'gain' : 'accent'} className="w-full" onClick={save} disabled={amount <= 0}>

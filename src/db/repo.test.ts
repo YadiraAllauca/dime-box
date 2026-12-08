@@ -2,7 +2,7 @@ import type { Transaction } from '@/domain/types'
 import { db } from './db'
 import { balances, splitBalances, totals } from '@/domain/ledger'
 import { loanStatus } from '@/domain/loans'
-import { addDebtPayment, addLoan, addLoanPayment, addTransaction, closeLoan, deleteAccount, deleteDebt, deleteLoan, deleteRecurring, deleteTempBudget, deleteTransaction, payCard, runRecurring, saveAccount, saveDebt, saveGoal, saveRecurring, saveTempBudget, updateLoan, updateTransaction } from './repo'
+import { addDebtPayment, addLoan, addLoanPayment, addTransaction, closeLoan, deleteAccount, deleteDebt, deleteLoan, deleteRecurring, deleteTempBudget, deleteTransaction, linkDebtPayments, payCard, runRecurring, saveAccount, saveDebt, saveGoal, saveRecurring, saveTempBudget, unlinkDebtPayment, updateLoan, updateTransaction } from './repo'
 import { getSettings, setSetting } from './settings'
 
 const tx = (p: Partial<Transaction> & Pick<Transaction, 'id' | 'type' | 'accountId'>): Transaction => ({
@@ -305,6 +305,42 @@ describe('debts', () => {
     expect(payments.map((p) => p.amount).sort((a, b) => b - a)).toEqual([40_000, 40_000, 20_000])
     expect((await db.debts.get(id))?.paidOffAt).toBeDefined()
     expect((await db.recurring.toArray()).some((r) => r.debtId === id)).toBe(false)
+  })
+
+  it('links recorded expenses without changing them, and unlinks them again', async () => {
+    const { cash } = await setup()
+    const id = await saveDebt(bank, dec(1))
+    const expense = { type: 'expense' as const, accountId: cash, payee: 'Bank', source: 'manual' as const }
+    const early = await addTransaction({ ...expense, amount: 40_000, date: new Date(2026, 8, 5, 9).getTime() })
+    const late = await addTransaction({ ...expense, amount: 60_000, date: dec(3) })
+    const before = await db.transactions.get(early)
+    const count = await db.transactions.count()
+
+    await linkDebtPayments(id, [early])
+    expect(await db.transactions.count()).toBe(count)
+    expect(await db.transactions.get(early)).toEqual({ ...before, debtId: id, updatedAt: expect.any(Number) })
+    // The payment is older than the debt: the borrowed date moves back to it.
+    expect((await db.debts.get(id))?.startDate).toBe(new Date(2026, 8, 5, 12).getTime())
+
+    await linkDebtPayments(id, [late])
+    expect((await db.debts.get(id))?.paidOffAt).toBe(dec(3))
+    await unlinkDebtPayment(late)
+    expect(await db.transactions.get(late)).not.toHaveProperty('debtId')
+    expect((await db.debts.get(id))?.paidOffAt).toBeUndefined()
+  })
+
+  it('links nothing when one of the picked transactions cannot be a payment', async () => {
+    const { cash } = await setup()
+    const id = await saveDebt(bank, dec(1))
+    const other = await saveDebt({ ...bank, lender: 'Ana' }, dec(1))
+    const add = (type: 'expense' | 'income') => addTransaction({ type, amount: 1_000, accountId: cash, date: dec(2), source: 'manual' })
+    const [ok, taken, income] = [await add('expense'), await add('expense'), await add('income')]
+    await linkDebtPayments(other, [taken])
+    await expect(linkDebtPayments(id, [ok, taken])).rejects.toThrow(/already belongs/)
+    await expect(linkDebtPayments(id, [ok, income])).rejects.toThrow(/Only expenses/)
+    await expect(linkDebtPayments(id, [ok, 'gone'])).rejects.toThrow(/removed/)
+    await expect(linkDebtPayments(id, [])).rejects.toThrow(/at least one/)
+    expect(await db.transactions.where('debtId').equals(id).count()).toBe(0)
   })
 
   it('validates terms, and deleting keeps the payments as plain expenses', async () => {

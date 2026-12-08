@@ -3,7 +3,7 @@ import type { Category, CategoryKind } from './types'
 type Cat = Pick<Category, 'name' | 'kind' | 'archived'>
 
 /** Lower case, without accents and outer spaces, so "Café" matches "cafe". */
-function fold(text: string): string {
+export function fold(text: string): string {
   return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim()
 }
 

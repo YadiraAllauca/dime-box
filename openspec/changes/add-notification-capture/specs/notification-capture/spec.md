@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Notification access
-On Android the app SHALL show whether notification access is granted and whether the listener is running, and SHALL open the system settings screen to grant it. On the web, the section SHALL explain that this feature needs the Android app.
+On Android the app SHALL show whether notification access is granted and whether the listener is running, and SHALL open the system settings screen to grant it. On the web, where notifications cannot be read, the section SHALL NOT be shown.
 
 #### Scenario: Access not granted
 - **WHEN** the user opens capture settings without granting access
@@ -9,7 +9,7 @@ On Android the app SHALL show whether notification access is granted and whether
 
 #### Scenario: On the web
 - **WHEN** the user opens Settings in the browser or the installed PWA
-- **THEN** the section says notification capture needs the Android app and offers no controls
+- **THEN** there is no notification capture section
 
 ### Requirement: App allowlist
 The user SHALL choose which installed apps are captured. Notifications from apps not on the allowlist MUST be discarded natively and never stored or passed to JavaScript. The user SHALL be able to pause capture without losing the allowlist.

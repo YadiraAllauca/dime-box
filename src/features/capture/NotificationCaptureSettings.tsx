@@ -73,16 +73,8 @@ export function NotificationCaptureSettings() {
     if (!paused) void drainNotifications().catch(() => {})
   }
 
-  if (!available) {
-    return (
-      <section aria-label="Notification capture">
-        <h2 className={heading}>Notification capture</h2>
-        <p className="rounded-card bg-surface p-4 text-sm text-muted">
-          Reading your bank's payment notifications needs the Dime Box Android app. In the browser, share a message or a screenshot to Dime Box instead.
-        </p>
-      </section>
-    )
-  }
+  // A browser can't read other apps' notifications, so there is nothing to set up.
+  if (!available) return null
 
   const count = allowed.size
   return (

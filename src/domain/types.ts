@@ -133,9 +133,9 @@ export interface Recurring {
 export interface Debt {
   id: string
   lender: string
-  /** Amount owed on `startDate`, minor units. */
+  /** Amount borrowed (owed on `startDate`), minor units. */
   balance: Minor
-  /** Epoch ms (noon local) of the day `balance` was owed. Payments before it don't count. */
+  /** Epoch ms (noon local) of the day it was borrowed. Payments before that day don't count. */
   startDate: number
   /** Usual monthly payment, if there is one. */
   installment?: Minor

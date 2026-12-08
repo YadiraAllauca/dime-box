@@ -56,7 +56,7 @@ export function DebtForm({ debt, currency, onDone, onRemove }: { debt?: Debt; cu
   async function submit() {
     setError(undefined)
     const owed = parseAmount(balance)
-    if (!owed || owed <= 0) return setError('Enter how much you owe, above zero.')
+    if (!owed || owed <= 0) return setError('Enter how much you borrowed, above zero.')
     const pay = installment.trim() ? parseAmount(installment) : undefined
     if (pay === null || (pay !== undefined && pay <= 0)) return setError('The monthly payment must be a number above zero.')
     // "12.5" % parses like money: 12.50 → 1250 basis points.
@@ -82,13 +82,13 @@ export function DebtForm({ debt, currency, onDone, onRemove }: { debt?: Debt; cu
 
   return (
     <FormCard>
-      <AmountField label={debt ? 'Owed when you added it' : 'You owe'} value={balance} onChange={setBalance} currency={currency} />
+      <AmountField label="Amount borrowed" value={balance} onChange={setBalance} currency={currency} />
 
       <div className="grid grid-cols-2 gap-3">
         <Field label="To">
           <input className={inputClass} value={lender} onChange={(e) => setLender(e.target.value)} placeholder="Bank, a person…" autoComplete="off" />
         </Field>
-        <Field label="As of">
+        <Field label="Borrowed on">
           <DateField value={since} onChange={(v) => v && setSince(v)} />
         </Field>
       </div>

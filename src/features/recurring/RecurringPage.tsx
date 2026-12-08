@@ -193,6 +193,7 @@ function RecurringForm({ initial, currency, onDone }: { initial: Partial<Recurri
         {initial.id && <p className="text-xs text-muted">The start date can't be changed.</p>}
       </FormGroup>
 
+      <p className="text-xs text-muted">If your bank e-mails or notifies you about this and Dime Box captures it, it may be recorded twice.</p>
       <FormError message={error} />
       <FormActions onCancel={onDone} submitLabel={initial.id ? 'Save' : 'Add recurring'} onSubmit={submit} ready={ready} />
       {initial.id && (

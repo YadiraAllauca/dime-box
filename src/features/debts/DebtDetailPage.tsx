@@ -1,6 +1,6 @@
 import { clsx } from 'clsx'
 import { format } from 'date-fns'
-import { Pencil, Plus, X } from 'lucide-react'
+import { Link2, Pencil, Plus, X } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { db } from '@/db/db'
@@ -18,6 +18,7 @@ import { BigAmount, Button, Field, IconButton, inputClass, Screen } from '@/ui/p
 import { AmountField, FormActions, FormCard, FormError } from '@/ui/form'
 import { DebtForm } from './DebtForm'
 import { rateText } from './debtText'
+import { LinkPaymentsForm } from './LinkPaymentsForm'
 import { useDebts, type DebtRow } from './useDebts'
 
 /** `/debts/:id`: what is owed, the projection, payments, and editing. */
@@ -34,7 +35,8 @@ function DebtDetail({ row: { debt, status, payments } }: { row: DebtRow }) {
   const navigate = useNavigate()
   const { baseCurrency } = useSettings()
   const [editing, setEditing] = useState(false)
-  const [paying, setPaying] = useState(false)
+  // One form at a time: a new payment, or linking ones already recorded.
+  const [form, setForm] = useState<'pay' | 'link'>()
   const [now] = useState(() => Date.now())
   const projection = debtProjection(status.owed, debt, now)
   const autoPay = useLiveQuery(() => db.recurring.filter((r) => r.debtId === debt.id).count(), [debt.id])
@@ -60,7 +62,7 @@ function DebtDetail({ row: { debt, status, payments } }: { row: DebtRow }) {
       back
       title={debt.lender}
       action={
-        <IconButton label={editing ? 'Close' : 'Edit debt'} onClick={() => { setEditing((e) => !e); setPaying(false) }}>
+        <IconButton label={editing ? 'Close' : 'Edit debt'} onClick={() => { setEditing((e) => !e); setForm(undefined) }}>
           {editing ? <X className="size-5" /> : <Pencil className="size-5" />}
         </IconButton>
       }
@@ -116,24 +118,30 @@ function DebtDetail({ row: { debt, status, payments } }: { row: DebtRow }) {
           </dl>
           {debt.note && <p className="mt-3 px-1 text-sm text-muted">{debt.note}</p>}
 
-          {!paidOff && !paying && (
-            <Button variant="ink" className="mt-4 w-full" onClick={() => setPaying(true)}>
-              <Plus className="size-5" /> Record payment
-            </Button>
+          {!paidOff && !form && (
+            <div className="mt-4 space-y-2">
+              <Button variant="ink" className="w-full" onClick={() => setForm('pay')}>
+                <Plus className="size-5" /> Record payment
+              </Button>
+              <Button variant="ghost" className="w-full" onClick={() => setForm('link')}>
+                <Link2 className="size-5" /> Link existing payments
+              </Button>
+            </div>
           )}
-          {paying && (
+          {form === 'link' && <LinkPaymentsForm debt={debt} payments={payments} currency={baseCurrency} onDone={() => setForm(undefined)} />}
+          {form === 'pay' && (
             <PaymentForm
               debtId={debt.id}
               suggested={Math.min(debt.installment ?? status.owed, status.owed)}
               currency={baseCurrency}
-              onDone={() => setPaying(false)}
+              onDone={() => setForm(undefined)}
             />
           )}
 
           <h2 className="mt-6 mb-3 text-lg font-semibold">Payments</h2>
           {payments.length === 0 ? (
             <p className="rounded-card bg-surface p-5 text-sm text-muted">
-              Each payment shows up here and lowers what you owe.{' '}
+              Each payment shows up here and lowers what you owe. Already recorded some as expenses? Link them above.{' '}
               {autoPay
                 ? `The first one is recorded on its own on ${format(nextPaymentDate(debt, now), 'd MMM')}.`
                 : debt.installment

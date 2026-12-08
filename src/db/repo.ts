@@ -1,5 +1,5 @@
 import { loanStatus, splitPayment } from '@/domain/loans'
-import { debtStatus, monthlyInterest, nextPaymentDate } from '@/domain/debts'
+import { debtStatus, linkEffect, monthlyInterest, nextPaymentDate } from '@/domain/debts'
 import { dueOccurrences } from '@/domain/recurring'
 import { isFinished, linkProblem } from '@/domain/tempBudgets'
 import type { Account, Budget, CardSettings, CaptureItem, Category, Debt, Goal, Loan, Recurring, TempBudget, Transaction } from '@/domain/types'
@@ -213,7 +213,7 @@ export type DebtInput = Pick<Debt, 'lender' | 'balance' | 'startDate' | 'install
 export async function saveDebt(input: DebtInput, now: number = Date.now()): Promise<string> {
   const lender = input.lender.trim()
   if (!lender) throw new Error('Enter who you owe.')
-  if (!Number.isSafeInteger(input.balance) || input.balance <= 0) throw new Error('Enter how much you owe, above zero.')
+  if (!Number.isSafeInteger(input.balance) || input.balance <= 0) throw new Error('Enter how much you borrowed, above zero.')
   if (input.installment !== undefined && (!Number.isSafeInteger(input.installment) || input.installment <= 0)) throw new Error('The monthly payment must be above zero.')
   if (input.paymentDay !== undefined && (!Number.isInteger(input.paymentDay) || input.paymentDay < 1 || input.paymentDay > 28)) throw new Error('The payment day must be between 1 and 28.')
   if (input.rateBps !== undefined && (!Number.isSafeInteger(input.rateBps) || input.rateBps < 0)) throw new Error('The interest rate must be zero or more.')
@@ -282,6 +282,40 @@ export async function addDebtPayment(debtId: string, payment: { amount: number; 
     })
   })
   await refreshDebt(debtId)
+}
+
+/**
+ * Count expenses already recorded as payments of a debt. Only the link is added to them.
+ * Payments older than the borrowed date move it back. All are linked, or none.
+ */
+export async function linkDebtPayments(debtId: string, transactionIds: readonly string[]): Promise<void> {
+  if (transactionIds.length === 0) throw new Error('Pick at least one payment.')
+  await db.transaction('rw', [db.debts, db.transactions, db.recurring], async () => {
+    const debt = await db.debts.get(debtId)
+    if (!debt) throw new Error('This debt was removed.')
+    const picked = (await db.transactions.bulkGet([...new Set(transactionIds)])).map((t) => {
+      if (!t) throw new Error('One of these expenses was removed.')
+      if (t.type !== 'expense') throw new Error('Only expenses can be payments.')
+      if (t.debtId || t.loanId) throw new Error('One of these expenses already belongs to a debt or a loan.')
+      return t
+    })
+    const { startDate } = linkEffect(debt, [], picked)
+    const now = Date.now()
+    await db.transactions.bulkPut(picked.map((t) => ({ ...t, debtId, updatedAt: now })))
+    await db.debts.put({ ...debt, startDate })
+    await refreshDebt(debtId)
+  })
+}
+
+/** Stop counting an expense as a debt payment. The expense stays. */
+export async function unlinkDebtPayment(transactionId: string): Promise<void> {
+  await db.transaction('rw', [db.debts, db.transactions, db.recurring], async () => {
+    const current = await db.transactions.get(transactionId)
+    if (!current?.debtId) return
+    const { debtId, ...rest } = current
+    await db.transactions.put({ ...rest, updatedAt: Date.now() })
+    await refreshDebt(debtId)
+  })
 }
 
 /** Delete a debt and its automatic payment. Payments already made stay as plain expenses. */
