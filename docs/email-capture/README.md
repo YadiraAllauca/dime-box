@@ -19,7 +19,7 @@ Use the Google account that receives those e-mails.
 
 ## 3. Allow it and check
 
-1. Pick `checkSetup` in the toolbar and press **Run**. Google asks for permission to **view** your e-mail. It warns that the app isn't verified, because it is your own: Advanced → Go to Dime Box.
+1. Pick `checkSetup` in the toolbar and press **Run**. Google asks for permission to **view** your e-mail. It warns that the app isn't verified, because it is your own. Check that the developer e-mail shown is yours, then tap Advanced → Go to (your project's name).
    **If it asks to send or delete e-mail, stop**: the manifest from step 2.4 is missing.
 2. The log shows how many bank e-mails from the last 30 days it found. If it says 0, check `SENDERS`.
 3. Run `createKey` and copy the key from the log. Treat it like a password.

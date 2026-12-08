@@ -1,5 +1,5 @@
 import { clsx } from 'clsx'
-import { Check, ChevronDown, Code2, Mail, Play, Plus, Save, Settings, X } from 'lucide-react'
+import { Check, ChevronDown, Code2, Mail, Play, Plus, Save, Settings, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/ui/primitives'
 
@@ -11,6 +11,11 @@ function Spot({ children, className }: { children: ReactNode; className?: string
       <span className="relative flex w-full items-center gap-1.5 px-3 py-2">{children}</span>
     </span>
   )
+}
+
+/** Which tap comes first, when a drawing has two. */
+function Order({ n }: { n: number }) {
+  return <span className="grid size-5 shrink-0 place-items-center rounded-full bg-ink text-xs text-white">{n}</span>
 }
 
 /** A simplified browser window, so each drawing looks like the page it stands for. */
@@ -123,8 +128,25 @@ const SLIDES: ReadonlyArray<{ title: string; text: string; art: ReactNode }> = [
     ),
   },
   {
+    title: 'Get past the warning',
+    text: 'Google shows it because you made the script. Check that the e-mail on it is yours. Tap Advanced, then the "Go to" link below it.',
+    art: (
+      <Page address="Google warning">
+        <div className="flex items-center gap-2.5">
+          <TriangleAlert className="size-7 shrink-0 fill-loss text-white" />
+          <p className="text-[15px] leading-tight font-bold">Google hasn't verified this app</p>
+        </div>
+        <div className="mt-4 flex items-center justify-between gap-3">
+          <Spot><Order n={1} /> Advanced</Spot>
+          <span className="rounded-md bg-chip px-2.5 py-2 text-xs text-muted line-through">Back to safety</span>
+        </div>
+        <div className="mt-3.5"><Spot><Order n={2} /> Go to project (unsafe)</Spot></div>
+      </Page>
+    ),
+  },
+  {
     title: 'Allow only "view"',
-    text: 'Google says the app is not verified because it is yours: tap Advanced to continue. If it asks to send or delete e-mail, stop.',
+    text: 'It should ask only to view your e-mail. If it asks to send or delete, stop.',
     art: (
       <Page address="Google permission">
         <div className="space-y-4 text-[15px] font-bold">

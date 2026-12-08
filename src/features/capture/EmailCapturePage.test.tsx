@@ -101,11 +101,11 @@ it('walks through the setup one drawing at a time, and keeps the place when clos
   const guide = within(screen.getByRole('dialog'))
   const title = () => guide.getByRole('heading').textContent
   const seen = [title()]
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 7; i++) {
     await user.click(guide.getByRole('button', { name: 'Next' }))
     seen.push(title())
   }
-  expect(guide.getByText(/If it asks to send or delete e-mail, stop/)).toBeVisible()
+  expect(guide.getByText(/If it asks to send or delete, stop/)).toBeVisible()
   await user.click(guide.getByRole('button', { name: 'Close' }))
   await user.click(screen.getByRole('button', { name: 'How it works' }))
   expect(title()).toBe('Allow only "view"')
@@ -113,7 +113,7 @@ it('walks through the setup one drawing at a time, and keeps the place when clos
     await user.click(guide.getByRole('button', { name: 'Next' }))
     seen.push(title())
   }
-  expect(seen).toEqual(["Find your bank's address", 'Create a project', 'Paste Code.gs', 'Show the second file', 'Paste appsscript.json', 'Save, then run checkSetup', 'Allow only "view"', 'Run createKey, once', 'Deploy as a web app', 'Connect it here'])
+  expect(seen).toEqual(["Find your bank's address", 'Create a project', 'Paste Code.gs', 'Show the second file', 'Paste appsscript.json', 'Save, then run checkSetup', 'Get past the warning', 'Allow only "view"', 'Run createKey, once', 'Deploy as a web app', 'Connect it here'])
   await user.click(guide.getByRole('button', { name: 'Got it' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
