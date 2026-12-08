@@ -8,6 +8,7 @@ import { useSettings } from '@/db/settings'
 import { amountInput, formatMoney, parseAmount } from '@/domain/money'
 import type { CaptureItem } from '@/domain/types'
 import { Button, inputClass, Screen } from '@/ui/primitives'
+import { AccountPrompt } from './AccountPrompt'
 import { Analyzing } from './CaptureOutcome'
 import { prepareImage } from './image'
 import { useClassifying } from './useClassifying'
@@ -18,6 +19,13 @@ import { oldestAccount } from '@/domain/accounts'
 export function CapturePage() {
   const settings = useSettings()
   const items = useCaptures(['pending', 'suggested', 'failed'])
+  // Movements of one image waiting for the same answer: which account they belong to.
+  const needAccount = new Map<string, CaptureItem[]>()
+  for (const c of items) {
+    if (!c.needsAccount) continue
+    const key = c.groupId ?? c.id
+    needAccount.set(key, [...(needAccount.get(key) ?? []), c])
+  }
   const handled = useCaptures(['accepted', 'dismissed'])
   const [since] = useState(() => Date.now() - 7 * 86_400_000)
   const recentAuto = handled.filter((c) => c.autoHandled && c.receivedAt >= since)
@@ -44,7 +52,10 @@ export function CapturePage() {
             All clear. When a captured movement looks off or incomplete, it shows up here.
           </p>
         )}
-        {items.map((item) => (
+        {[...needAccount].map(([groupId, rows]) => (
+          <AccountPrompt key={groupId} items={rows.sort((a, b) => (a.groupIndex ?? 0) - (b.groupIndex ?? 0))} />
+        ))}
+        {items.filter((c) => !c.needsAccount).map((item) => (
           <CaptureCard key={`${item.id}:${item.status}`} item={item} hasKey={Boolean(settings.anthropicApiKey)} currency={settings.baseCurrency} />
         ))}
       </div>

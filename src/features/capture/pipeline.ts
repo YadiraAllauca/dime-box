@@ -4,7 +4,7 @@ import { addCapture, addTransaction, convertToTransfer, deleteTransaction } from
 import { getSettings } from '@/db/settings'
 import type { Account, CaptureImage, CaptureItem, CaptureOrigin, CaptureSuggestion, Category, TransactionType } from '@/domain/types'
 import type { Settings } from '@/db/settings'
-import { autoDecision, NOTE_MERGED, otherCategoryIds } from './autoDecision'
+import { autoDecision, NOTE_MERGED, otherCategoryIds, rowsMissingAccount } from './autoDecision'
 
 /**
  * Entry point for every external source (paste, Android share sheet,
@@ -62,7 +62,7 @@ const DAY = 86_400_000
 
 /** Store a suggestion on a capture, then save / dismiss / flag it per the auto-save rules. */
 async function applySuggestion(id: string, receivedAt: number, text: string, suggestion: CaptureSuggestion, env: Env) {
-  await db.captures.update(id, { status: 'suggested', suggestion, error: undefined })
+  await db.captures.update(id, { status: 'suggested', suggestion, error: undefined, needsAccount: undefined })
   if (!env.settings.autoSaveCaptures) return
 
   const date = suggestion.date ?? receivedAt
@@ -126,16 +126,21 @@ export async function classifyCapture(id: string): Promise<void> {
   }
 }
 
-async function runClassification(id: string): Promise<void> {
-  const item = await db.captures.get(id)
-  if (!item) return
+async function loadEnv(): Promise<Env> {
   const [settings, categories, accounts] = await Promise.all([
     getSettings(),
     db.categories.toArray(),
     // The internal "Lent" account is never offered to Claude or used for captures.
     db.accounts.toArray().then((all) => all.filter((a) => a.kind !== 'loan')),
   ])
-  const env: Env = { settings, categories, accounts }
+  return { settings, categories, accounts }
+}
+
+async function runClassification(id: string): Promise<void> {
+  const item = await db.captures.get(id)
+  if (!item) return
+  const env = await loadEnv()
+  const { settings, categories, accounts } = env
   const ctx = {
     apiKey: settings.anthropicApiKey,
     model: settings.aiModel,
@@ -156,12 +161,17 @@ async function runClassification(id: string): Promise<void> {
       // One capture per transaction, in order, so the duplicate guard sees earlier ones.
       // A single text transaction keeps the full original message; otherwise each gets its own line.
       const keepText = !item.image && found.length === 1
+      const missingAccount = item.image ? rowsMissingAccount(found.map((f) => f.suggestion), accounts) : new Set<number>()
       for (const [i, f] of found.entries()) {
         const text = keepText ? item.text : f.line
         let targetId = id
         if (i === 0) await db.captures.update(id, { text, image: undefined })
         else targetId = await addCapture({ origin: item.origin, text, receivedAt: item.receivedAt, groupId: id, groupIndex: i })
-        await applySuggestion(targetId, item.receivedAt, text, f.suggestion, env)
+        if (missingAccount.has(i)) {
+          await db.captures.update(targetId, { status: 'suggested', suggestion: f.suggestion, error: undefined, needsAccount: true })
+        } else {
+          await applySuggestion(targetId, item.receivedAt, text, f.suggestion, env)
+        }
       }
     })
   } catch (err) {
@@ -170,6 +180,27 @@ async function runClassification(id: string): Promise<void> {
       error: err instanceof Error ? err.message : String(err),
     })
   }
+}
+
+/** Put the movements of a list on the account the user chose, then decide each one as usual. */
+export async function assignAccount(ids: readonly string[], accountId: string): Promise<void> {
+  await oneAtATime(async () => {
+    const env = await loadEnv()
+    if (!env.accounts.some((a) => a.id === accountId && !a.archived)) throw new Error('That account is no longer available.')
+    for (const id of ids) {
+      const item = await db.captures.get(id)
+      // Already answered (a second tap, or another screen).
+      if (!item?.needsAccount || !item.suggestion) continue
+      await applySuggestion(id, item.receivedAt, item.text, { ...item.suggestion, accountId }, env)
+    }
+  })
+}
+
+/** Skip the account question: each movement becomes a normal item to review. */
+export async function reviewOneByOne(ids: readonly string[]): Promise<void> {
+  await oneAtATime(() =>
+    db.captures.where('id').anyOf(ids).filter((c) => Boolean(c.needsAccount)).modify({ needsAccount: undefined, reviewReason: 'No account' }),
+  )
 }
 
 export interface AcceptCaptureInput {

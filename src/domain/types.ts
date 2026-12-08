@@ -226,6 +226,8 @@ export interface CaptureItem {
   error?: string
   /** Why it waits for review when auto-save is on. */
   reviewReason?: string
+  /** Read from a list of movements that names no account: waits for the user to choose one. */
+  needsAccount?: boolean
   /** Id of the capture this one was split from (several transactions in one input). */
   groupId?: string
   /** Position within its group, to keep the order of the source. */

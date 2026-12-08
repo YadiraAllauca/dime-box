@@ -5,6 +5,7 @@ import { db } from '@/db/db'
 import { useAccountMap, useCategoryMap } from '@/db/hooks'
 import { useSettings } from '@/db/settings'
 import { formatMoney } from '@/domain/money'
+import { AccountPrompt } from './AccountPrompt'
 import { undoAutoHandled } from './pipeline'
 import { useClassifying } from './useClassifying'
 
@@ -35,11 +36,13 @@ export function CaptureOutcome({ id, working = 'Reading what you said' }: { id: 
   }
 
   const saved = group.filter((c) => c.status === 'accepted' && c.transactionId)
-  const review = group.filter((c) => c.status === 'suggested' || c.status === 'pending' || c.status === 'failed')
+  const needAccount = group.filter((c) => c.needsAccount)
+  const review = group.filter((c) => !c.needsAccount && (c.status === 'suggested' || c.status === 'pending' || c.status === 'failed'))
   const nothing = group.every((c) => c.status === 'dismissed')
 
   return (
     <div className="mt-6 space-y-3">
+      {needAccount.length > 0 && <AccountPrompt items={needAccount} />}
       {saved.length > 0 && (
         <div className={`${box} bg-gain-soft`}>
           <div className="flex items-center justify-between">

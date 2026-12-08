@@ -1,5 +1,5 @@
 import type { Account, CaptureSuggestion, Category } from '@/domain/types'
-import { autoDecision, fallbackAccount, NOTE_TRANSFER_RECORDED, otherCategoryIds, type NearbyTransaction } from './autoDecision'
+import { autoDecision, fallbackAccount, NOTE_TRANSFER_RECORDED, otherCategoryIds, rowsMissingAccount, type NearbyTransaction } from './autoDecision'
 
 const acc = (id: string, archived = false): Account => ({ id, name: id, kind: 'card', currency: 'USD', initialBalance: 0, archived, createdAt: 0 })
 const cat = (id: string, kind: Category['kind']): Category => ({ id, name: id, kind, icon: 'x', archived: false, createdAt: 0 })
@@ -157,5 +157,20 @@ describe('fallbackAccount', () => {
     const accounts = [a('zz-visa', 'card', 1), a('mm-cash', 'cash', 2)]
     const d = autoDecision(s({ accountId: undefined }), { ...ctx, accounts, defaultAccountId: undefined })
     expect(d.action === 'save' && d.input.accountId).toBe('mm-cash')
+  })
+})
+
+describe('rowsMissingAccount', () => {
+  const none = s({ accountId: undefined })
+
+  it('picks incomes and expenses without an active account', () => {
+    const rows = [none, s({}), s({ accountId: 'old' }), s({ type: 'transfer', accountId: undefined }), s({ isTransaction: false, accountId: undefined })]
+    expect([...rowsMissingAccount(rows, ctx.accounts)]).toEqual([0, 2])
+  })
+
+  it('is empty for a single movement or when there is only one account to choose', () => {
+    expect(rowsMissingAccount([none], ctx.accounts).size).toBe(0)
+    expect(rowsMissingAccount([none, s({ isTransaction: false })], ctx.accounts).size).toBe(0)
+    expect(rowsMissingAccount([none, none], [acc('cash'), acc('old', true)]).size).toBe(0)
   })
 })

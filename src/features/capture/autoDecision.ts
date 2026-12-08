@@ -122,6 +122,16 @@ export function autoDecision(
   }
 }
 
+/**
+ * Positions of the movements in an image to ask the account for before saving: a bank's list
+ * rarely says whose it is. A single movement uses the default account instead. Pure.
+ */
+export function rowsMissingAccount(rows: readonly CaptureSuggestion[], accounts: readonly Account[]): Set<number> {
+  const active = new Set(accounts.filter((a) => !a.archived).map((a) => a.id))
+  if (active.size < 2 || rows.filter((s) => s.isTransaction).length < 2) return new Set()
+  return new Set(rows.flatMap((s, i) => (s.isTransaction && s.type !== 'transfer' && !(s.accountId && active.has(s.accountId)) ? [i] : [])))
+}
+
 /** The active "Other …" category of each kind, by name (seeded as "Other Expense" / "Other Income"). */
 export function otherCategoryIds(categories: readonly Category[]): Partial<Record<'income' | 'expense', string>> {
   const pick = (kind: 'income' | 'expense') =>
