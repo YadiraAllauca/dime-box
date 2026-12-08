@@ -8,7 +8,7 @@ import { autoDecision, NOTE_MERGED, otherCategoryIds, rowsMissingAccount } from 
 
 /**
  * Entry point for every external source (paste, Android share sheet,
- * voice entry, screenshots, Android notifications). Each capture is stored, classified, and then saved,
+ * voice entry, screenshots, Android notifications, bank e-mails). Each capture is stored, classified, and then saved,
  * dismissed or left for review by `autoDecision()`.
  */
 export const IncomingCaptureSchema = z.object({
@@ -22,19 +22,27 @@ export const IncomingCaptureSchema = z.object({
 export type IncomingCapture = z.infer<typeof IncomingCaptureSchema>
 
 export async function ingest(input: IncomingCapture): Promise<string> {
+  const id = await storeCapture(input)
+  await classifyIfEnabled(id)
+  return id
+}
+
+/** Validate and store a capture without classifying it, for callers that store more in the same database transaction. */
+export async function storeCapture(input: IncomingCapture): Promise<string> {
   const parsed = IncomingCaptureSchema.parse(input)
-  const id = await addCapture({
+  return addCapture({
     origin: parsed.origin satisfies CaptureOrigin,
     text: parsed.text,
     ...(parsed.sourceApp ? { sourceApp: parsed.sourceApp } : {}),
     ...(parsed.receivedAt ? { receivedAt: parsed.receivedAt } : {}),
   })
+}
+
+/** Start classifying a stored capture when AI is on. */
+export async function classifyIfEnabled(id: string): Promise<void> {
   const settings = await getSettings()
-  if (settings.aiAutoClassify && settings.anthropicApiKey) {
-    // Fire and forget: the inbox shows progress via live queries.
-    void classifyCapture(id)
-  }
-  return id
+  // Fire and forget: the inbox shows progress via live queries.
+  if (settings.aiAutoClassify && settings.anthropicApiKey) void classifyCapture(id)
 }
 
 export const CaptureImageSchema = z.object({
@@ -47,8 +55,7 @@ export const CaptureImageSchema = z.object({
 export async function ingestImage(image: CaptureImage, origin: 'screenshot' | 'photo' = 'screenshot'): Promise<string> {
   const parsed = CaptureImageSchema.parse(image)
   const id = await addCapture({ origin, text: origin === 'photo' ? 'Photo' : 'Screenshot', image: parsed })
-  const settings = await getSettings()
-  if (settings.aiAutoClassify && settings.anthropicApiKey) void classifyCapture(id)
+  await classifyIfEnabled(id)
   return id
 }
 

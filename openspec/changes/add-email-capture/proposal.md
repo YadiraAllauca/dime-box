@@ -1,26 +1,28 @@
 ## Why
 
-Some banks and online stores only send e-mail receipts, with no push notification. Those purchases should reach the review inbox too.
+Deuna and other banks e-mail the owner for every payment made and received, with the amount, date, counterparty, masked account and transaction number. Neither Deuna nor Banco Pichincha was found to offer an API for personal accounts, and the installed PWA can't read notifications. Reading those e-mails records movements without typing them and without replacing the PWA.
 
 ## What Changes
 
-Two tiers, cheapest first:
+- **A small Google Apps Script in the owner's Google account.** It is published as a web app, protected by a long random key, and returns only messages from the bank senders written in its code. The repository holds the code and a setup guide; the owner pastes it once.
+- **Settings → E-mail capture.** The owner pastes the script URL and key, tests the connection, and sees the last sync. "Sync now" and Disconnect are there too.
+- **Sync when the app opens or comes back to the front.** Each new message is stored once as a capture with `origin: email` and follows the existing classification, auto-save and undo rules.
+- **Deuna first.** Other banks are added later by adding a sender to the script. A bank that writes to a different Gmail account needs several connections or a forwarding filter, which is outside this change.
 
-1. **Gmail notifications (no new permissions).** Once `add-notification-capture` lands, the user can allowlist the Gmail app. Gmail's notification carries the sender, subject and a snippet, which usually include the amount. Captures from Gmail are tagged `origin: email`.
-2. **Gmail API (optional, opt-in).** Sign in with Google on the device, using the `gmail.readonly` scope. Periodically fetch messages matching a user-defined query (e.g. `from:(alerts@mybank.com OR receipts@store.com) newer_than:7d`), extract plain text, and ingest each one with `origin: email` and its Gmail message id for de-duplication.
+This replaces the earlier plan in this change (Gmail notifications through the Android app, then the Gmail API with a Capacitor sign-in plugin).
 
-Sharing an e-mail to Dime Box already works through the share target, as a manual fallback.
-
-Native (Capacitor) code: tier 1 none (it reuses the notification plugin). Tier 2 needs a Google sign-in plugin for the OAuth token on Android; the Gmail REST calls are plain web code.
+Native (Capacitor) code: none. The sync is plain web code.
 
 ## Capabilities
 
 ### New Capabilities
-- `email-capture`: ingesting bank and store e-mails into the capture inbox, via Gmail notifications or the Gmail API.
+- `email-capture`: bringing bank e-mails into the capture inbox through the owner's own Apps Script.
 
 ### Modified Capabilities
 
 ## Impact
 
-- Depends on `add-notification-capture` for tier 1.
-- Tier 2: a Google Cloud project with an OAuth client (Android type), `gmail.readonly` consent in "Testing" mode with the user's accounts as test users, plus a settings UI for the sign-in and search query.
+- New: `docs/email-capture/` (script, manifest, setup guide), `src/features/capture/email.ts`, a Settings section, and a Dexie version adding the `emailSeen` table.
+- Changed: `src/app/Layout.tsx` (sync on open and resume), `src/db/settings.ts` (device-only keys), `README.md`.
+- `openspec/config.yaml` says there is no backend and that data stays on the device. Dime Box still runs no server and stores nothing online, but the context should mention this optional script.
+- No new npm dependencies and no cost at personal volume.

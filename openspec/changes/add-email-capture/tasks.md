@@ -1,19 +1,32 @@
-## 1. Tier 1: Gmail via notifications
+## 1. Checks before building
 
-- [ ] 1.1 Map captures from `com.google.android.gm` to `origin: email`
-- [ ] 1.2 Suggest Gmail in the allowlist picker with an explanation
+- [x] 1.1 Desktop Chrome can read the answer of an Apps Script web app (invented data; reported by the owner, 2026-12-07)
+- [ ] 1.2 Owner: note the exact sender address of the Deuna payment and receipt e-mails (given: `notificaciones@deunaapp.com`; confirm that receipts use it too)
+- [ ] 1.3 Owner: receive a small Deuna-to-Deuna payment and check that an e-mail arrives
+- [ ] 1.4 Confirm that the script reads Gmail with only the `gmail.readonly` scope; if not, stop and ask the owner
 
-## 2. Tier 2: Gmail API (optional)
+## 2. Apps Script
 
-- [ ] 2.1 Pick and add a Capacitor Google sign-in plugin that supports Capacitor 9
-- [ ] 2.2 Google Cloud OAuth client (Android) + docs in `docs/email-setup.md`
-- [ ] 2.3 Dexie v2 migration: `emailSeen` table
-- [ ] 2.4 Gmail client: list by query, get message, HTML→text, cap length
-- [ ] 2.5 Sync on start/resume with 15-minute throttle
-- [ ] 2.6 Settings → E-mail: connect, query editor with presets, last sync, disconnect
+- [x] 2.1 `docs/email-capture/Code.gs`: `createKey()`, key check, fixed `SENDERS`, exact sender match, paging, plain text capped at 4000 characters
+- [x] 2.2 `docs/email-capture/appsscript.json`: `gmail.readonly` only, advanced Gmail service, run as owner
+- [x] 2.3 `docs/email-capture/README.md`: step-by-step setup, account last digits, replacing the key, removing the script
 
-## 3. Tests
+## 3. Storage
 
-- [ ] 3.1 HTML→text extraction on sample receipts
-- [ ] 3.2 De-dup by message id across syncs
-- [ ] 3.3 Migration test from v1 to v2
+- [x] 3.1 New Dexie version with the `emailSeen` table, plus a migration test
+- [x] 3.2 Device-only settings: `emailScriptUrl`, `emailScriptKey`, `emailConnectedAt`, `emailSyncedAt`, `emailSyncError`; backup test that they are excluded and survive a restore
+
+## 4. Sync
+
+- [x] 4.1 `src/features/capture/email.ts`: URL check, request, Zod validation, readable errors
+- [x] 4.2 Sync: overlap, all pages, oldest first, message id and capture stored together, position moved only on success, pruning
+- [x] 4.3 Run on start and resume with the one-minute limit and a single sync at a time
+- [x] 4.4 Settings → E-mail capture: connect, test, last sync or error, Sync now, Disconnect
+
+## 5. Tests and docs
+
+- [x] 5.1 Vitest: repeated message, several pages, failure midway, invalid item, wrong key, rejected URL, nothing older than the connection
+- [x] 5.2 Vitest: `$5,00` and `$40.00` become 500 and 4000 minor units; e-mail samples use invented names and numbers
+- [x] 5.3 Update `README.md` and the context in `openspec/config.yaml`
+- [x] 5.4 `pnpm check` and `pnpm build`
+- [ ] 5.5 Manual test on the phone, in the installed PWA: one payment and one receipt appear once, on the Deuna account

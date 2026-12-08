@@ -36,12 +36,20 @@ describe('backup round-trip', () => {
     })
     await source.settings.bulkPut([
       { key: 'anthropicApiKey', value: 'sk-secret' },
+      { key: 'emailScriptUrl', value: 'https://script.google.com/macros/s/source/exec' },
+      { key: 'emailScriptKey', value: 'email-secret' },
       { key: 'baseCurrency', value: 'PEN' },
     ])
     await target.settings.put({ key: 'anthropicApiKey', value: 'sk-device' })
+    await target.settings.bulkPut([
+      { key: 'emailScriptKey', value: 'email-device' },
+      { key: 'emailSyncedAt', value: 5 },
+    ])
 
     const json = JSON.stringify(await createBackup(source))
     expect(json).not.toContain('sk-secret')
+    expect(json).not.toContain('email-secret')
+    expect(json).not.toContain('script.google.com')
 
     await restoreBackup(parseBackup(json), target)
 
@@ -50,6 +58,8 @@ describe('backup round-trip', () => {
     expect(await target.accounts.count()).toBe(1)
     expect((await target.settings.get('baseCurrency'))?.value).toBe('PEN')
     expect((await target.settings.get('anthropicApiKey'))?.value).toBe('sk-device')
+    expect((await target.settings.get('emailScriptKey'))?.value).toBe('email-device')
+    expect((await target.settings.get('emailSyncedAt'))?.value).toBe(5)
   })
 
   it('carries recurring schedules, and accepts backups made before they existed', async () => {

@@ -24,7 +24,7 @@ It runs as an installable PWA, and the same build is packaged as an Android app 
 | Voice entry: mic button on Home or the app-icon shortcut (drag it to the home screen) | done |
 | Keypad calculator (+ − × ÷) when entering amounts | done |
 | Android notification capture | proposed: `openspec/changes/add-notification-capture` |
-| E-mail capture (Gmail notifications, optional Gmail API) | proposed: `openspec/changes/add-email-capture` |
+| E-mail capture: bank e-mails read through your own Google Apps Script when the app opens ([setup](docs/email-capture/README.md)) | built, not yet tested with real e-mails |
 | Home-screen widget with quick add | proposed: `openspec/changes/add-home-widget` |
 
 ## Getting started

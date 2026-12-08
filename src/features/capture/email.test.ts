@@ -1,0 +1,151 @@
+import { db } from '@/db/db'
+import { getSettings, setSetting } from '@/db/settings'
+import { parseAmount } from '@/domain/money'
+
+const URL_OK = 'https://script.google.com/macros/s/AKfy-test_1/exec'
+const KEY = 'k'.repeat(64)
+const T0 = new Date(2026, 11, 7, 12, 0).getTime()
+const MIN = 60_000
+const DAY = 86_400_000
+
+const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
+const reply = (body: unknown) => new Response(JSON.stringify(body))
+const message = (p: object = {}) => ({ id: 'm1', from: 'alerts@bank.test', receivedAt: T0 + MIN, text: 'Pagaste $5,00 a Tienda Inventada', ...p })
+const page = (messages: unknown[], nextPageToken?: string) => reply({ ok: true, messages, nextPageToken })
+const sent = (call: number) => JSON.parse(fetchMock.mock.calls[call]![1].body as string) as { key: string; since: number; pageToken?: string }
+
+let email: typeof import('./email')
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: T0 })
+  vi.stubGlobal('fetch', fetchMock)
+  fetchMock.mockReset()
+  // A fresh module has no memory of the last attempt.
+  vi.resetModules()
+  vi.doMock('@/db/db', () => ({ db }))
+  email = await import('./email')
+  await db.delete()
+  await db.open()
+  await setSetting('aiAutoClassify', false)
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+async function connected() {
+  fetchMock.mockResolvedValueOnce(page([]))
+  await email.connectEmail({ url: URL_OK, key: KEY })
+  fetchMock.mockReset()
+  vi.setSystemTime(T0 + 10 * MIN)
+}
+
+describe('connectEmail', () => {
+  it('tests the script, keeps the key out of the URL and headers, and saves', async () => {
+    fetchMock.mockResolvedValueOnce(page([]))
+    await email.connectEmail({ url: ` ${URL_OK} `, key: KEY })
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe(URL_OK)
+    expect(init.headers).toBeUndefined()
+    expect(sent(0).key).toBe(KEY)
+    expect(await getSettings()).toMatchObject({ emailScriptUrl: URL_OK, emailScriptKey: KEY, emailConnectedAt: T0, emailSyncedAt: T0 })
+  })
+
+  it.each(['https://evil.test/macros/s/x/exec', 'http://script.google.com/macros/s/x/exec', 'https://script.google.com.evil.test/macros/s/x/exec', `${URL_OK}?a=1`])('sends nothing to %s', async (url) => {
+    await expect(email.connectEmail({ url, key: KEY })).rejects.toThrow('The URL must look like')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('saves nothing when the key is rejected', async () => {
+    fetchMock.mockResolvedValueOnce(reply({ ok: false, error: 'bad_key' }))
+    await expect(email.connectEmail({ url: URL_OK, key: KEY })).rejects.toThrow('did not accept the key')
+    expect((await getSettings()).emailScriptKey).toBe('')
+  })
+})
+
+describe('syncEmails', () => {
+  it('does nothing when not connected', async () => {
+    expect(await email.syncEmails()).toBe(0)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('stores a message once, with its sender and time', async () => {
+    await connected()
+    fetchMock.mockImplementation(async () => page([message()]))
+    expect(await email.syncEmails()).toBe(1)
+    expect(await email.syncEmails({ force: true })).toBe(0)
+    expect(await db.captures.toArray()).toEqual([expect.objectContaining({ origin: 'email', sourceApp: 'alerts@bank.test', receivedAt: T0 + MIN, status: 'pending' })])
+    expect((await getSettings()).emailSyncedAt).toBe(T0 + 10 * MIN)
+  })
+
+  it('never imports messages from before the connection', async () => {
+    await connected()
+    fetchMock.mockResolvedValueOnce(page([message({ receivedAt: T0 - 1 })]))
+    expect(await email.syncEmails()).toBe(0)
+    expect(sent(0).since).toBe(T0)
+  })
+
+  it('asks again for the last day once that is after the connection', async () => {
+    await connected()
+    await setSetting('emailSyncedAt', T0 + 3 * DAY)
+    fetchMock.mockResolvedValueOnce(page([]))
+    await email.syncEmails()
+    expect(sent(0).since).toBe(T0 + 2 * DAY)
+  })
+
+  it('reads every page and stores oldest first, skipping unusable items', async () => {
+    await connected()
+    const order: string[] = []
+    const hook = (_: unknown, item: { text: string }) => void order.push(item.text)
+    db.captures.hook('creating', hook)
+    fetchMock.mockResolvedValueOnce(page([message({ id: 'new', text: 'newest', receivedAt: T0 + 3 * MIN }), { nonsense: true }], 'p2'))
+    fetchMock.mockResolvedValueOnce(page([message({ id: 'old', text: 'oldest' })]))
+    expect(await email.syncEmails()).toBe(2)
+    db.captures.hook('creating').unsubscribe(hook)
+    expect(sent(1).pageToken).toBe('p2')
+    expect(order).toEqual(['oldest', 'newest'])
+  })
+
+  it('keeps its position when a page fails, and catches up later', async () => {
+    await connected()
+    fetchMock.mockResolvedValueOnce(page([message()], 'p2')).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await expect(email.syncEmails()).rejects.toThrow('could not be reached')
+    expect(await getSettings()).toMatchObject({ emailSyncedAt: T0, emailSyncError: expect.stringContaining('could not be reached') })
+    fetchMock.mockResolvedValueOnce(page([message()]))
+    expect(await email.syncEmails({ force: true })).toBe(1)
+    expect((await getSettings()).emailSyncError).toBe('')
+  })
+
+  it('explains an answer that is not from the script', async () => {
+    await connected()
+    fetchMock.mockResolvedValueOnce(new Response('<html>Sign in</html>'))
+    await expect(email.syncEmails()).rejects.toThrow('unexpected answer')
+  })
+
+  it('waits a minute between automatic syncs and runs one at a time', async () => {
+    await connected()
+    fetchMock.mockImplementation(async () => page([message()]))
+    expect(await Promise.all([email.syncEmails(), email.syncEmails()])).toEqual([1, 1])
+    await email.syncEmails()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    vi.setSystemTime(T0 + 12 * MIN)
+    await email.syncEmails()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('stores nothing if the user disconnects while it runs', async () => {
+    await connected()
+    fetchMock.mockImplementationOnce(async () => {
+      await email.disconnectEmail()
+      return page([message()])
+    })
+    expect(await email.syncEmails()).toBe(0)
+    expect(await db.captures.count()).toBe(0)
+    expect(await getSettings()).toMatchObject({ emailScriptUrl: '', emailScriptKey: '', emailSyncedAt: 0 })
+  })
+})
+
+it('reads both ways banks write an amount', () => {
+  expect(parseAmount('$5,00')).toBe(500)
+  expect(parseAmount('$40.00')).toBe(4000)
+})

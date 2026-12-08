@@ -239,6 +239,13 @@ export interface CaptureItem {
   transactionId?: string
 }
 
+/** A bank e-mail already brought in, so it is never added twice. */
+export interface EmailSeen {
+  /** Gmail message id. */
+  id: string
+  seenAt: number
+}
+
 export interface SettingRow {
   key: string
   value: unknown

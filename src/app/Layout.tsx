@@ -7,6 +7,7 @@ import { useCardReminders } from '@/features/accounts/useCardReminders'
 import { onNotificationOpened } from '@/ui/notify'
 import { useBudgetAlerts } from '@/features/budgets/alerts'
 import { BudgetAlertBanner } from '@/features/budgets/BudgetAlertBanner'
+import { syncEmails } from '@/features/capture/email'
 import { drainNotifications, onNotificationCaptured } from '@/features/capture/native'
 import { useBudgetProgress } from '@/features/budgets/useBudgetProgress'
 import { QuickAddSheet } from '@/features/home/QuickAddSheet'
@@ -36,6 +37,15 @@ export function Layout() {
     run()
     document.addEventListener('visibilitychange', run)
     return () => document.removeEventListener('visibilitychange', run)
+  }, [])
+  // Bank e-mails, when a script is connected. Failures show in Settings.
+  useEffect(() => {
+    const sync = () => {
+      if (document.visibilityState === 'visible') void syncEmails().catch(() => {})
+    }
+    sync()
+    document.addEventListener('visibilitychange', sync)
+    return () => document.removeEventListener('visibilitychange', sync)
   }, [])
   // Android app: bring in the bank notifications queued while the app was closed, and new ones as they arrive.
   useEffect(() => {

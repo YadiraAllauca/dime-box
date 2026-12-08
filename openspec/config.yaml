@@ -16,6 +16,8 @@ context: |
   Data rules:
   - All data stays on the device (IndexedDB). Sync between devices happens only
     through explicit export/import of JSON backups.
+  - Optional e-mail capture reads bank e-mails through an Apps Script in the
+    user's own Google account (docs/email-capture). It stores no ledger data.
   - Money is stored as integer minor units (cents). Never use floats for money.
   - IDs are client-generated (crypto.randomUUID()).
   - The Anthropic API key is entered by the user in Settings, stored locally,

@@ -19,7 +19,7 @@ describe('migrations', () => {
 
     const db = new DimeBoxDB(name)
     await db.open()
-    expect(db.verno).toBe(6)
+    expect(db.verno).toBe(7)
     expect(await db.accounts.get('a')).toMatchObject({ name: 'Cash', initialBalance: 500 })
     expect(await db.transactions.get('t')).toMatchObject({ amount: 100 })
     expect(await db.recurring.count()).toBe(0)
@@ -36,6 +36,8 @@ describe('migrations', () => {
     await db.transactions.add({ id: 't4', type: 'expense', amount: 45_000, accountId: 'a', categoryId: 'c', date: 4, source: 'manual', debtId: 'd1', createdAt: 4, updatedAt: 4 })
     expect((await db.transactions.where('debtId').equals('d1').toArray()).map((t) => t.id)).toEqual(['t4'])
     expect(await db.goals.count()).toBe(0)
+    await db.emailSeen.add({ id: 'm1', seenAt: 5 })
+    expect(await db.emailSeen.where('seenAt').below(6).count()).toBe(1)
     await db.delete()
   })
 })

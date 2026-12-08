@@ -10,6 +10,7 @@ import { requestNotificationPermission } from '@/ui/notify'
 import { IconButton, inputClass } from '@/ui/primitives'
 import { useGoBack } from '@/ui/useGoBack'
 import { fallbackAccount } from '@/features/capture/autoDecision'
+import { EmailCaptureSettings } from '@/features/capture/EmailCaptureSettings'
 import { NotificationCaptureSettings } from '@/features/capture/NotificationCaptureSettings'
 
 const MODELS = [
@@ -249,6 +250,8 @@ export function SettingsPage() {
           </Group>
           <p className="mt-2 px-1 text-sm text-muted">The key is stored only on this phone and never included in backups. Captured text and your category names are sent to Claude to classify them.</p>
         </div>
+
+        <EmailCaptureSettings />
 
         <NotificationCaptureSettings />
 

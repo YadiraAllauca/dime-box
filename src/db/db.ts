@@ -1,5 +1,5 @@
 import { Dexie, type EntityTable } from 'dexie'
-import type { Account, Budget, CaptureItem, Category, Debt, Goal, Loan, Recurring, SettingRow, TempBudget, Transaction } from '@/domain/types'
+import type { Account, Budget, CaptureItem, Category, Debt, EmailSeen, Goal, Loan, Recurring, SettingRow, TempBudget, Transaction } from '@/domain/types'
 import { defaultCategories } from './seed'
 
 export class DimeBoxDB extends Dexie {
@@ -14,6 +14,7 @@ export class DimeBoxDB extends Dexie {
   tempBudgets!: EntityTable<TempBudget, 'id'>
   debts!: EntityTable<Debt, 'id'>
   goals!: EntityTable<Goal, 'id'>
+  emailSeen!: EntityTable<EmailSeen, 'id'>
 
   constructor(name = 'dime-box') {
     super(name)
@@ -55,6 +56,10 @@ export class DimeBoxDB extends Dexie {
     // v6: savings goals. A new table only.
     this.version(6)
       .stores({ goals: 'id' })
+      .upgrade(() => {})
+    // v7: ids of imported bank e-mails. A new table only.
+    this.version(7)
+      .stores({ emailSeen: 'id, seenAt' })
       .upgrade(() => {})
 
     this.on('populate', (tx) => {
