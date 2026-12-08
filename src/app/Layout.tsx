@@ -38,7 +38,7 @@ export function Layout() {
     document.addEventListener('visibilitychange', run)
     return () => document.removeEventListener('visibilitychange', run)
   }, [])
-  // Bank e-mails, when a script is connected. Failures show in Settings.
+  // Bank e-mails, when a mailbox is connected. Failures show in Settings → Bank e-mails.
   useEffect(() => {
     const sync = () => {
       if (document.visibilityState === 'visible') void syncEmails().catch(() => {})

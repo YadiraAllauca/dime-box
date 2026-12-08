@@ -1,12 +1,13 @@
 import { z } from 'zod'
 import { db } from '@/db/db'
-import { DEFAULT_SETTINGS, getSettings, type Settings } from '@/db/settings'
+import type { EmailBox } from '@/domain/types'
+import { parseSender } from './emailScript'
 import { classifyPendingEmails, IncomingCaptureSchema, storeCapture } from './pipeline'
 
 /**
- * Bank e-mails, read through the user's own Google Apps Script
- * (`docs/email-capture/`). The script picks the messages; this side asks for
- * the new ones and stores each once as a capture.
+ * Bank e-mails, read through the user's own Google Apps Scripts
+ * (`docs/email-capture/`), one per Gmail account. Each script picks the messages;
+ * this side asks for the new ones and stores each once as a capture.
  */
 const DAY = 86_400_000
 /** Ask again for the last day, in case a message showed up late in Gmail's search. */
@@ -58,76 +59,126 @@ async function requestPage({ url, key }: EmailConnection, since: number, pageTok
   throw new Error('The script could not read Gmail. Open it and run checkSetup to see why.')
 }
 
-async function putSettings(values: Partial<Settings>) {
-  await db.settings.bulkPut(Object.entries(values).map(([key, value]) => ({ key, value })))
+export async function addEmailBox(): Promise<string> {
+  const id = crypto.randomUUID()
+  const count = await db.emailBoxes.count()
+  await db.emailBoxes.add({ id, name: `E-mail ${count + 1}`, senders: [], createdAt: Date.now() })
+  return id
+}
+
+export async function renameEmailBox(id: string, name: string): Promise<void> {
+  const trimmed = name.trim().slice(0, 60)
+  if (trimmed) await db.emailBoxes.update(id, { name: trimmed })
+}
+
+/** Add an address to the list written into this mailbox's script. */
+export async function addSender(id: string, input: string): Promise<void> {
+  const sender = parseSender(input)
+  if (!sender) throw new Error('Enter only the address, like payments@bank.com.')
+  await db.emailBoxes.where('id').equals(id).modify((box) => {
+    if (!box.senders.includes(sender)) box.senders = [...box.senders, sender]
+  })
+}
+
+export async function removeSender(id: string, sender: string): Promise<void> {
+  await db.emailBoxes.where('id').equals(id).modify((box) => {
+    box.senders = box.senders.filter((s) => s !== sender)
+  })
 }
 
 /** Test the script and save the connection. Only e-mails received from now on are imported. */
-export async function connectEmail(input: EmailConnection): Promise<void> {
+export async function connectEmailBox(id: string, input: EmailConnection): Promise<void> {
   const parsed = EmailConnectionSchema.safeParse(input)
   if (!parsed.success) throw new Error(parsed.error.issues[0]!.message)
+  const { url, key } = parsed.data
+  // The same script twice would add every movement twice.
+  const other = await db.emailBoxes.filter((b) => b.id !== id && b.url === url).first()
+  if (other) throw new Error(`"${other.name}" already uses this script. Each Gmail account needs its own.`)
   const now = Date.now()
   await requestPage(parsed.data, now)
-  await putSettings({ emailScriptUrl: parsed.data.url, emailScriptKey: parsed.data.key, emailConnectedAt: now, emailSyncedAt: now, emailSyncError: '' })
+  await db.emailBoxes.update(id, { url, key, connectedAt: now, syncedAt: now, error: undefined })
 }
 
-/** Forget the script. Transactions already saved stay. */
-export async function disconnectEmail(): Promise<void> {
-  const { emailScriptUrl, emailScriptKey, emailConnectedAt, emailSyncedAt, emailSyncError } = DEFAULT_SETTINGS
-  await putSettings({ emailScriptUrl, emailScriptKey, emailConnectedAt, emailSyncedAt, emailSyncError })
+/** Forget the script but keep the name and senders. Transactions already saved stay. */
+export async function disconnectEmailBox(id: string): Promise<void> {
+  await db.emailBoxes.update(id, { url: undefined, key: undefined, connectedAt: undefined, syncedAt: undefined, error: undefined })
 }
 
-let syncing: Promise<number> | undefined
+export async function removeEmailBox(id: string): Promise<void> {
+  await db.transaction('rw', [db.emailBoxes, db.emailSeen], async () => {
+    await db.emailBoxes.delete(id)
+    await db.emailSeen.where('id').startsWith(`${id}:`).delete()
+  })
+}
+
+export interface SyncResult {
+  added: number
+  /** Mailboxes that could not be read. The reason is stored on each one. */
+  failed: number
+}
+
+let syncing: Promise<SyncResult> | undefined
 let lastAttempt = -Infinity
 
 /**
- * Bring new bank e-mails into the capture inbox. Returns how many were added.
+ * Bring new bank e-mails from every connected mailbox into the capture inbox.
  * Runs at most once a minute unless `force` is set, and one at a time.
  */
-export function syncEmails({ force = false } = {}): Promise<number> {
+export function syncEmails({ force = false } = {}): Promise<SyncResult> {
   if (syncing) return syncing
-  if (!force && Math.abs(Date.now() - lastAttempt) < MIN_INTERVAL) return Promise.resolve(0)
-  syncing = syncOnce().finally(() => {
+  if (!force && Math.abs(Date.now() - lastAttempt) < MIN_INTERVAL) return Promise.resolve({ added: 0, failed: 0 })
+  syncing = syncAll().finally(() => {
     syncing = undefined
   })
   return syncing
 }
 
-async function syncOnce(): Promise<number> {
-  const settings = await getSettings()
-  const connection = EmailConnectionSchema.safeParse({ url: settings.emailScriptUrl, key: settings.emailScriptKey })
-  if (!connection.success) return 0
+async function syncAll(): Promise<SyncResult> {
+  const boxes = await db.emailBoxes.filter((b) => Boolean(b.url && b.key)).toArray()
+  if (boxes.length === 0) return { added: 0, failed: 0 }
+  lastAttempt = Date.now()
+  // One mailbox failing must not hold back the others.
+  const results = await Promise.allSettled(boxes.map(syncBox))
+  await classifyPendingEmails()
+  return {
+    added: results.reduce((sum, r) => sum + (r.status === 'fulfilled' ? r.value : 0), 0),
+    failed: results.filter((r) => r.status === 'rejected').length,
+  }
+}
+
+async function syncBox(box: EmailBox): Promise<number> {
   const startedAt = Date.now()
-  lastAttempt = startedAt
-  // The user may disconnect or connect again while a request is running.
+  const connectedAt = box.connectedAt ?? startedAt
+  // The user may disconnect, remove or connect again while a request is running.
   const stillConnected = async () => {
-    const now = await getSettings()
-    return now.emailScriptKey === settings.emailScriptKey && now.emailConnectedAt === settings.emailConnectedAt
+    const now = await db.emailBoxes.get(box.id)
+    return now?.key === box.key && now?.url === box.url && now?.connectedAt === box.connectedAt
   }
   try {
-    const messages = await fetchSince(connection.data, Math.max(settings.emailConnectedAt, settings.emailSyncedAt - OVERLAP))
+    const connection = EmailConnectionSchema.parse({ url: box.url, key: box.key })
+    const messages = await fetchSince(connection, Math.max(connectedAt, (box.syncedAt ?? connectedAt) - OVERLAP))
     let added = 0
     for (const message of messages) {
-      if (message.receivedAt < settings.emailConnectedAt) continue
-      const id = await db.transaction('rw', [db.settings, db.emailSeen, db.captures], async () => {
+      if (message.receivedAt < connectedAt) continue
+      const seenId = `${box.id}:${message.id}`
+      const id = await db.transaction('rw', [db.emailBoxes, db.emailSeen, db.captures], async () => {
         // Stored together: a message is never marked as seen without its capture, or added twice.
-        if (!(await stillConnected()) || (await db.emailSeen.get(message.id))) return undefined
-        await db.emailSeen.add({ id: message.id, seenAt: startedAt })
+        if (!(await stillConnected()) || (await db.emailSeen.get(seenId))) return undefined
+        await db.emailSeen.add({ id: seenId, seenAt: startedAt })
         return storeCapture({ origin: 'email', text: message.text, sourceApp: message.from, receivedAt: message.receivedAt })
       })
       if (id) added++
     }
-    await classifyPendingEmails()
-    await db.transaction('rw', [db.settings, db.emailSeen], async () => {
+    await db.transaction('rw', [db.emailBoxes, db.emailSeen], async () => {
       if (!(await stillConnected())) return
-      await putSettings({ emailSyncedAt: startedAt, emailSyncError: '' })
-      await db.emailSeen.where('seenAt').below(startedAt - KEEP_SEEN).delete()
+      await db.emailBoxes.update(box.id, { syncedAt: startedAt, error: undefined })
+      await db.emailSeen.where('seenAt').below(startedAt - KEEP_SEEN).filter((m) => m.id.startsWith(`${box.id}:`)).delete()
     })
     return added
   } catch (err) {
     // The position stays where it was, so the next sync asks for the same messages.
-    await db.transaction('rw', [db.settings], async () => {
-      if (await stillConnected()) await putSettings({ emailSyncError: err instanceof Error ? err.message : String(err) })
+    await db.transaction('rw', [db.emailBoxes], async () => {
+      if (await stillConnected()) await db.emailBoxes.update(box.id, { error: err instanceof Error ? err.message : String(err) })
     })
     throw err
   }

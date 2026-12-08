@@ -26,15 +26,6 @@ export interface Settings {
   budgetAlertsSent: string[]
   /** Last plan from Claude, see `domain/budgetPlan.ts`. Validated with `StoredPlanSchema` when read. */
   budgetPlan: unknown
-  /** The user's Apps Script web app that returns bank e-mails, and its key. Empty = not connected. Device-only. */
-  emailScriptUrl: string
-  emailScriptKey: string
-  /** When the script was connected: older e-mails are never imported. Device-only. */
-  emailConnectedAt: number
-  /** Start of the last successful e-mail sync. Device-only. */
-  emailSyncedAt: number
-  /** Why the latest e-mail sync failed; empty when it worked. Device-only. */
-  emailSyncError: string
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -52,11 +43,6 @@ export const DEFAULT_SETTINGS: Settings = {
   cardReminders: true,
   budgetAlertsSent: [],
   budgetPlan: null,
-  emailScriptUrl: '',
-  emailScriptKey: '',
-  emailConnectedAt: 0,
-  emailSyncedAt: 0,
-  emailSyncError: '',
 }
 
 /**
@@ -69,11 +55,6 @@ export const DEVICE_ONLY_SETTING_KEYS: ReadonlySet<string> = new Set<keyof Setti
   'budgetNotifications',
   'cardReminders',
   'budgetAlertsSent',
-  'emailScriptUrl',
-  'emailScriptKey',
-  'emailConnectedAt',
-  'emailSyncedAt',
-  'emailSyncError',
 ])
 
 export async function getSettings(): Promise<Settings> {

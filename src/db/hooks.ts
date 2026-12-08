@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useMemo } from 'react'
 import { balances, splitBalances, type BalanceSplit, type Period } from '@/domain/ledger'
-import type { Account, Budget, CaptureItem, Category, Loan, Recurring, Transaction } from '@/domain/types'
+import type { Account, Budget, CaptureItem, Category, EmailBox, Loan, Recurring, Transaction } from '@/domain/types'
 import { db } from './db'
 import { sortAccountsByName } from '@/domain/accounts'
 
@@ -18,6 +18,11 @@ export function useAccounts(includeArchived = false, includeLoan = false): Accou
       [includeArchived, includeLoan],
     ) ?? EMPTY
   )
+}
+
+/** Connected and unfinished mailboxes, oldest first. Undefined while loading. */
+export function useEmailBoxes(): EmailBox[] | undefined {
+  return useLiveQuery(() => db.emailBoxes.toArray().then((b) => b.sort((x, y) => x.createdAt - y.createdAt)), [])
 }
 
 export function useLoans(): Loan[] {

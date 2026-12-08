@@ -1,5 +1,5 @@
 // The script runs in Google's servers; here it runs against stand-ins for Google's services.
-import source from '../../../docs/email-capture/Code.gs?raw'
+import { buildScript, parseSender, SCRIPT_MANIFEST } from './emailScript'
 
 const KEY = 'secret-key'
 const BANK = 'alerts@bank.test'
@@ -21,7 +21,7 @@ function load(mails: Record<string, Part>) {
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (text: string) => ({ setMimeType: () => text }) },
     Utilities: { newBlob: (bytes: Uint8Array) => ({ getDataAsString: (charset: string) => new TextDecoder(charset).decode(bytes) }) },
   }
-  const code = source.replace('notificaciones@deunaapp.com', BANK)
+  const code = buildScript([BANK])
   // oxlint-disable-next-line no-new-func, typescript/no-implied-eval
   const doPost = new Function(...Object.keys(google), `${code}\nreturn doPost`)(...Object.values(google)) as (e: object) => string
   const post = (body: object) => JSON.parse(doPost({ postData: { contents: JSON.stringify(body) } })) as { ok: boolean; error?: string; messages?: { id: string; from: string; text: string }[] }
@@ -50,5 +50,24 @@ describe('Apps Script', () => {
     const html = '<html><head><style>td{width:99px}</style></head><body><h1>Pagaste $5,00 a<br>Tienda&nbsp;Inventada</h1><table><tr><td>Cuenta de origen</td><td>******1234</td></tr><tr><td>N&uacute;mero</td><td>000111</td></tr></table></body></html>'
     const { post } = load({ m: mail(BANK, part('text/plain', 'Open in your browser'), part('text/html', html)) })
     expect(post({ key: KEY, since: 1 }).messages?.[0]?.text).toBe('Pagaste $5,00 a\nTienda Inventada\nCuenta de origen ******1234\nNúmero 000111')
+  })
+})
+
+describe('buildScript', () => {
+  it('writes every sender of the mailbox', () => {
+    expect(buildScript(['a@bank.test', 'B@other.test'])).toContain('const SENDERS = ["a@bank.test","b@other.test"]')
+  })
+
+  it.each([{ senders: [] }, { senders: ['bank.test'] }, { senders: ['a@b.test"]; evil(); //'] }, { senders: ['a@b.test OR in:anywhere'] }])('refuses $senders', ({ senders }) => {
+    expect(() => buildScript(senders)).toThrow('valid sender')
+  })
+
+  it('asks only to read Gmail', () => {
+    expect((JSON.parse(SCRIPT_MANIFEST) as { oauthScopes: string[] }).oauthScopes).toEqual(['https://www.googleapis.com/auth/gmail.readonly'])
+  })
+
+  it('tidies a typed address', () => {
+    expect(parseSender(' Pagos@Bank.com ')).toBe('pagos@bank.com')
+    expect(parseSender('Bank <pagos@bank.com>')).toBeNull()
   })
 })

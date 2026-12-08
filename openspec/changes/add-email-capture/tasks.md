@@ -23,6 +23,8 @@
 - [x] 4.3 Run on start and resume with the one-minute limit and a single sync at a time
 - [x] 4.4 Settings → E-mail capture: connect, test, last sync or error, Sync now, Disconnect
 - [x] 4.5 Tell Claude who sent the text, match the own account by direction, and classify e-mails left pending
+- [x] 4.6 Several mailboxes: `emailBoxes` table (Dexie v8) with migration test, independent sync, no repeated script
+- [x] 4.7 Settings → Bank e-mails: senders, script copied to the clipboard, URL and key per mailbox, info button
 
 ## 5. Tests and docs
 

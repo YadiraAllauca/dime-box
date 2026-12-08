@@ -19,7 +19,7 @@ describe('migrations', () => {
 
     const db = new DimeBoxDB(name)
     await db.open()
-    expect(db.verno).toBe(7)
+    expect(db.verno).toBe(8)
     expect(await db.accounts.get('a')).toMatchObject({ name: 'Cash', initialBalance: 500 })
     expect(await db.transactions.get('t')).toMatchObject({ amount: 100 })
     expect(await db.recurring.count()).toBe(0)
@@ -38,6 +38,29 @@ describe('migrations', () => {
     expect(await db.goals.count()).toBe(0)
     await db.emailSeen.add({ id: 'm1', seenAt: 5 })
     expect(await db.emailSeen.where('seenAt').below(6).count()).toBe(1)
+    await db.delete()
+  })
+
+  it('turns the single e-mail connection of version 7 into the first mailbox', async () => {
+    const name = `migrate-${crypto.randomUUID()}`
+    const v7 = new Dexie(name)
+    v7.version(7).stores({ settings: 'key', emailSeen: 'id, seenAt' })
+    await v7.table('settings').bulkAdd([
+      { key: 'emailScriptUrl', value: 'https://script.google.com/macros/s/x/exec' },
+      { key: 'emailScriptKey', value: 'secret' },
+      { key: 'emailConnectedAt', value: 10 },
+      { key: 'emailSyncedAt', value: 20 },
+      { key: 'baseCurrency', value: 'USD' },
+    ])
+    await v7.table('emailSeen').add({ id: 'm1', seenAt: 15 })
+    v7.close()
+
+    const db = new DimeBoxDB(name)
+    await db.open()
+    const boxes = await db.emailBoxes.toArray()
+    expect(boxes).toEqual([expect.objectContaining({ url: 'https://script.google.com/macros/s/x/exec', key: 'secret', connectedAt: 10, syncedAt: 20 })])
+    expect(await db.emailSeen.toArray()).toEqual([{ id: `${boxes[0]!.id}:m1`, seenAt: 15 }])
+    expect((await db.settings.toArray()).map((r) => r.key)).toEqual(['baseCurrency'])
     await db.delete()
   })
 })

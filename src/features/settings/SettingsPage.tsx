@@ -1,4 +1,4 @@
-import { Bell, ChevronLeft, ChevronRight, Coins, CreditCard, Download, Eye, EyeOff, FileSpreadsheet, KeyRound, Repeat, Sparkles, Tags, Pencil, Upload, WalletCards, Wand2, Zap, type LucideIcon } from 'lucide-react'
+import { Bell, ChevronLeft, ChevronRight, Coins, CreditCard, Download, Eye, EyeOff, FileSpreadsheet, KeyRound, Mail, Repeat, Sparkles, Tags, Pencil, Upload, WalletCards, Wand2, Zap, type LucideIcon } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { format } from 'date-fns'
 import { Link } from 'react-router'
@@ -10,7 +10,6 @@ import { requestNotificationPermission } from '@/ui/notify'
 import { IconButton, inputClass } from '@/ui/primitives'
 import { useGoBack } from '@/ui/useGoBack'
 import { fallbackAccount } from '@/features/capture/autoDecision'
-import { EmailCaptureSettings } from '@/features/capture/EmailCaptureSettings'
 import { NotificationCaptureSettings } from '@/features/capture/NotificationCaptureSettings'
 
 const MODELS = [
@@ -251,7 +250,12 @@ export function SettingsPage() {
           <p className="mt-2 px-1 text-sm text-muted">The key is stored only on this phone and never included in backups. Captured text and your category names are sent to Claude to classify them.</p>
         </div>
 
-        <EmailCaptureSettings />
+        <div>
+          <Group title="E-mail capture">
+            <ActionRow Icon={Mail} tone="bg-gain-tint" label="Bank e-mails" to="/settings/email" />
+          </Group>
+          <p className="mt-2 px-1 text-sm text-muted">Record movements from the e-mails your banks send you. Works with several Gmail accounts.</p>
+        </div>
 
         <NotificationCaptureSettings />
 

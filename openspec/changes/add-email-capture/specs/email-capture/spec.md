@@ -1,11 +1,40 @@
 ## ADDED Requirements
 
+### Requirement: Several mailboxes
+The app SHALL let the user add several Gmail accounts, each with its own name, bank addresses, script, URL and key. Mailboxes SHALL sync independently.
+
+#### Scenario: Two banks, two Gmail accounts
+- **WHEN** one bank writes to one Gmail account, another bank writes to a second one, and both are connected
+- **THEN** one sync brings in the new movements of both
+
+#### Scenario: One fails
+- **WHEN** one mailbox's script can't be reached
+- **THEN** the other mailbox still syncs and the error shows only on the first
+
+### Requirement: Script for each mailbox
+The app SHALL write the script for a mailbox from its bank addresses and copy it to the clipboard, together with the file that limits it to reading e-mail. Only plain e-mail addresses SHALL be accepted as senders. The copied script MUST NOT contain the key.
+
+#### Scenario: Copy the script
+- **WHEN** a mailbox has two bank addresses and the user taps Copy next to Code.gs
+- **THEN** the clipboard holds a script limited to those two addresses
+
+#### Scenario: Clipboard refused
+- **WHEN** the browser refuses access to the clipboard
+- **THEN** the text is shown so the user can copy it by hand
+
+### Requirement: Setup help
+The screen SHALL have an info button that lists every step of the setup in order, one short action each.
+
+#### Scenario: Open the help
+- **WHEN** the user taps the info button
+- **THEN** a sheet lists the steps from adding the bank's address to connecting, including which permission to accept
+
 ### Requirement: Connect an e-mail script
-Settings SHALL let the user connect one Google Apps Script web app by entering its URL and key. The app SHALL accept only `https://script.google.com/macros/s/<id>/exec` URLs and SHALL test the connection before saving it.
+For each mailbox, the app SHALL let the user connect its Google Apps Script web app by entering its URL and key. A script already used by another mailbox SHALL be refused. The app SHALL accept only `https://script.google.com/macros/s/<id>/exec` URLs and SHALL test the connection before saving it.
 
 #### Scenario: Valid connection
 - **WHEN** the user enters a valid URL and key and taps Connect
-- **THEN** the connection is saved and Settings shows it as connected
+- **THEN** the connection is saved and the mailbox shows as connected
 
 #### Scenario: Wrong key
 - **WHEN** the script rejects the key
@@ -56,7 +85,7 @@ The script MUST request only read access to Gmail, MUST check the key before rea
 - **THEN** the script returns an error and no messages
 
 ### Requirement: Connection stays on the device
-The script URL, key and sync position SHALL stay on the device and MUST NOT be included in backups. Disconnect SHALL delete them and stop syncing, keeping the transactions already saved.
+The mailboxes, with their URLs, keys and sync positions, SHALL stay on the device and MUST NOT be included in backups. Disconnect SHALL delete that mailbox's URL and key and stop syncing it, keeping its addresses and the transactions already saved.
 
 #### Scenario: Backup
 - **WHEN** a backup is exported on a connected phone
@@ -67,8 +96,8 @@ The script URL, key and sync position SHALL stay on the device and MUST NOT be i
 - **THEN** the URL and key are removed, syncing stops, and saved transactions remain
 
 ### Requirement: Sync status
-Settings SHALL show when the last successful sync happened and, if the latest attempt failed, why.
+Each mailbox SHALL show when its last successful sync happened and, if the latest attempt failed, why.
 
 #### Scenario: Script no longer available
 - **WHEN** the script's deployment was archived and the app tries to sync
-- **THEN** the app keeps working and Settings shows that the script could not be reached
+- **THEN** the app keeps working and that mailbox shows that the script could not be reached

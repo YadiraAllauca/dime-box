@@ -1,5 +1,5 @@
 import { db } from '@/db/db'
-import { getSettings, setSetting } from '@/db/settings'
+import { setSetting } from '@/db/settings'
 import { parseAmount } from '@/domain/money'
 
 const URL_OK = 'https://script.google.com/macros/s/AKfy-test_1/exec'
@@ -30,55 +30,59 @@ beforeEach(async () => {
   await db.delete()
   await db.open()
   await setSetting('aiAutoClassify', false)
+  box = await email.addEmailBox()
 })
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
+let box: string
+const stored = () => db.emailBoxes.get(box)
+
 async function connected() {
   fetchMock.mockResolvedValueOnce(page([]))
-  await email.connectEmail({ url: URL_OK, key: KEY })
+  await email.connectEmailBox(box, { url: URL_OK, key: KEY })
   fetchMock.mockReset()
   vi.setSystemTime(T0 + 10 * MIN)
 }
 
-describe('connectEmail', () => {
+describe('connectEmailBox', () => {
   it('tests the script, keeps the key out of the URL and headers, and saves', async () => {
     fetchMock.mockResolvedValueOnce(page([]))
-    await email.connectEmail({ url: ` ${URL_OK} `, key: KEY })
+    await email.connectEmailBox(box, { url: ` ${URL_OK} `, key: KEY })
     const [url, init] = fetchMock.mock.calls[0]!
     expect(url).toBe(URL_OK)
     expect(init.headers).toBeUndefined()
     expect(sent(0).key).toBe(KEY)
-    expect(await getSettings()).toMatchObject({ emailScriptUrl: URL_OK, emailScriptKey: KEY, emailConnectedAt: T0, emailSyncedAt: T0 })
+    expect(await stored()).toMatchObject({ url: URL_OK, key: KEY, connectedAt: T0, syncedAt: T0 })
   })
 
   it.each(['https://evil.test/macros/s/x/exec', 'http://script.google.com/macros/s/x/exec', 'https://script.google.com.evil.test/macros/s/x/exec', `${URL_OK}?a=1`])('sends nothing to %s', async (url) => {
-    await expect(email.connectEmail({ url, key: KEY })).rejects.toThrow('The URL must look like')
+    await expect(email.connectEmailBox(box, { url, key: KEY })).rejects.toThrow('The URL must look like')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('saves nothing when the key is rejected', async () => {
     fetchMock.mockResolvedValueOnce(reply({ ok: false, error: 'bad_key' }))
-    await expect(email.connectEmail({ url: URL_OK, key: KEY })).rejects.toThrow('did not accept the key')
-    expect((await getSettings()).emailScriptKey).toBe('')
+    await expect(email.connectEmailBox(box, { url: URL_OK, key: KEY })).rejects.toThrow('did not accept the key')
+    expect((await stored())?.key).toBeUndefined()
   })
 })
 
 describe('syncEmails', () => {
   it('does nothing when not connected', async () => {
-    expect(await email.syncEmails()).toBe(0)
+    expect((await email.syncEmails()).added).toBe(0)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('stores a message once, with its sender and time', async () => {
     await connected()
     fetchMock.mockImplementation(async () => page([message()]))
-    expect(await email.syncEmails()).toBe(1)
-    expect(await email.syncEmails({ force: true })).toBe(0)
+    expect((await email.syncEmails()).added).toBe(1)
+    expect((await email.syncEmails({ force: true })).added).toBe(0)
     expect(await db.captures.toArray()).toEqual([expect.objectContaining({ origin: 'email', sourceApp: 'alerts@bank.test', receivedAt: T0 + MIN, status: 'pending' })])
-    expect((await getSettings()).emailSyncedAt).toBe(T0 + 10 * MIN)
+    expect((await stored())?.syncedAt).toBe(T0 + 10 * MIN)
   })
 
   it('classifies e-mails that arrived before the API key was added, telling Claude who sent them', async () => {
@@ -101,13 +105,13 @@ describe('syncEmails', () => {
   it('never imports messages from before the connection', async () => {
     await connected()
     fetchMock.mockResolvedValueOnce(page([message({ receivedAt: T0 - 1 })]))
-    expect(await email.syncEmails()).toBe(0)
+    expect((await email.syncEmails()).added).toBe(0)
     expect(sent(0).since).toBe(T0)
   })
 
   it('asks again for the last day once that is after the connection', async () => {
     await connected()
-    await setSetting('emailSyncedAt', T0 + 3 * DAY)
+    await db.emailBoxes.update(box, { syncedAt: T0 + 3 * DAY })
     fetchMock.mockResolvedValueOnce(page([]))
     await email.syncEmails()
     expect(sent(0).since).toBe(T0 + 2 * DAY)
@@ -120,7 +124,7 @@ describe('syncEmails', () => {
     db.captures.hook('creating', hook)
     fetchMock.mockResolvedValueOnce(page([message({ id: 'new', text: 'newest', receivedAt: T0 + 3 * MIN }), { nonsense: true }], 'p2'))
     fetchMock.mockResolvedValueOnce(page([message({ id: 'old', text: 'oldest' })]))
-    expect(await email.syncEmails()).toBe(2)
+    expect((await email.syncEmails()).added).toBe(2)
     db.captures.hook('creating').unsubscribe(hook)
     expect(sent(1).pageToken).toBe('p2')
     expect(order).toEqual(['oldest', 'newest'])
@@ -129,23 +133,24 @@ describe('syncEmails', () => {
   it('keeps its position when a page fails, and catches up later', async () => {
     await connected()
     fetchMock.mockResolvedValueOnce(page([message()], 'p2')).mockRejectedValueOnce(new TypeError('Failed to fetch'))
-    await expect(email.syncEmails()).rejects.toThrow('could not be reached')
-    expect(await getSettings()).toMatchObject({ emailSyncedAt: T0, emailSyncError: expect.stringContaining('could not be reached') })
+    expect(await email.syncEmails()).toEqual({ added: 0, failed: 1 })
+    expect(await stored()).toMatchObject({ syncedAt: T0, error: expect.stringContaining('could not be reached') })
     fetchMock.mockResolvedValueOnce(page([message()]))
-    expect(await email.syncEmails({ force: true })).toBe(1)
-    expect((await getSettings()).emailSyncError).toBe('')
+    expect((await email.syncEmails({ force: true })).added).toBe(1)
+    expect((await stored())?.error).toBeUndefined()
   })
 
   it('explains an answer that is not from the script', async () => {
     await connected()
     fetchMock.mockResolvedValueOnce(new Response('<html>Sign in</html>'))
-    await expect(email.syncEmails()).rejects.toThrow('unexpected answer')
+    expect((await email.syncEmails()).failed).toBe(1)
+    expect((await stored())?.error).toContain('unexpected answer')
   })
 
   it('waits a minute between automatic syncs and runs one at a time', async () => {
     await connected()
     fetchMock.mockImplementation(async () => page([message()]))
-    expect(await Promise.all([email.syncEmails(), email.syncEmails()])).toEqual([1, 1])
+    expect(await Promise.all([email.syncEmails(), email.syncEmails()])).toEqual([{ added: 1, failed: 0 }, { added: 1, failed: 0 }])
     await email.syncEmails()
     expect(fetchMock).toHaveBeenCalledTimes(1)
     vi.setSystemTime(T0 + 12 * MIN)
@@ -156,12 +161,43 @@ describe('syncEmails', () => {
   it('stores nothing if the user disconnects while it runs', async () => {
     await connected()
     fetchMock.mockImplementationOnce(async () => {
-      await email.disconnectEmail()
+      await email.disconnectEmailBox(box)
       return page([message()])
     })
-    expect(await email.syncEmails()).toBe(0)
+    expect((await email.syncEmails()).added).toBe(0)
     expect(await db.captures.count()).toBe(0)
-    expect(await getSettings()).toMatchObject({ emailScriptUrl: '', emailScriptKey: '', emailSyncedAt: 0 })
+    expect((await stored())?.key).toBeUndefined()
+  })
+})
+
+describe('several mailboxes', () => {
+  const URL_2 = 'https://script.google.com/macros/s/second/exec'
+  const KEY_2 = 'z'.repeat(64)
+
+  it('reads each with its own script, and one failing does not stop the other', async () => {
+    await connected()
+    vi.setSystemTime(T0)
+    const second = await email.addEmailBox()
+    fetchMock.mockResolvedValueOnce(page([]))
+    await email.connectEmailBox(second, { url: URL_2, key: KEY_2 })
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async (url) => {
+      if (url === URL_OK) throw new TypeError('Failed to fetch')
+      return page([message()])
+    })
+    expect(await email.syncEmails({ force: true })).toEqual({ added: 1, failed: 1 })
+    expect((await stored())?.error).toBeTruthy()
+    expect((await db.emailBoxes.get(second))?.error).toBeUndefined()
+    // The same message id in another mailbox is another message.
+    fetchMock.mockImplementation(async () => page([message()]))
+    expect(await email.syncEmails({ force: true })).toEqual({ added: 1, failed: 0 })
+    expect(new Set(fetchMock.mock.calls.map(([url], i) => `${url} ${sent(i).key}`))).toEqual(new Set([`${URL_OK} ${KEY}`, `${URL_2} ${KEY_2}`]))
+  })
+
+  it('refuses the same script twice', async () => {
+    await connected()
+    await expect(email.connectEmailBox(await email.addEmailBox(), { url: URL_OK, key: KEY })).rejects.toThrow('already uses this script')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 

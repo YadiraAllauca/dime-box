@@ -3,6 +3,7 @@ import { AccountForm } from '@/features/accounts/AccountForm'
 import { AccountsPage } from '@/features/accounts/AccountsPage'
 import { BudgetsPage } from '@/features/budgets/BudgetsPage'
 import { CapturePage, ShareTargetPage } from '@/features/capture/CapturePage'
+import { EmailCapturePage } from '@/features/capture/EmailCapturePage'
 import { PhotoPage } from '@/features/screenshot/PhotoPage'
 import { ScreenshotPage } from '@/features/screenshot/ScreenshotPage'
 import { VoicePage } from '@/features/voice/VoicePage'
@@ -53,6 +54,7 @@ export const router = createBrowserRouter([
       { path: 'plan', element: <PlanPage /> },
       { path: 'loans/:id', element: <LoanDetailPage /> },
       { path: 'settings', element: <SettingsPage /> },
+      { path: 'settings/email', element: <EmailCapturePage /> },
       { path: 'settings/import', element: <ImportCsvPage /> },
     ],
   },

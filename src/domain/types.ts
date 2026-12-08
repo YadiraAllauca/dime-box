@@ -241,9 +241,27 @@ export interface CaptureItem {
 
 /** A bank e-mail already brought in, so it is never added twice. */
 export interface EmailSeen {
-  /** Gmail message id. */
+  /** `mailbox id:Gmail message id`. */
   id: string
   seenAt: number
+}
+
+/** One Gmail account read through its own Apps Script. Holds a secret: stays on the device, never in backups. */
+export interface EmailBox {
+  id: string
+  name: string
+  /** Bank addresses written into this mailbox's script. */
+  senders: string[]
+  /** Script URL and key. Both missing = not connected yet. */
+  url?: string
+  key?: string
+  /** When it was connected: older e-mails are never imported. */
+  connectedAt?: number
+  /** Start of the last successful sync. */
+  syncedAt?: number
+  /** Why the latest sync failed. */
+  error?: string
+  createdAt: number
 }
 
 export interface SettingRow {
