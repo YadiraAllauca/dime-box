@@ -33,15 +33,3 @@ export function scriptFiles(senders: readonly string[]): File[] {
     new File([SCRIPT_MANIFEST], 'appsscript.json.txt', { type: 'text/plain' }),
   ]
 }
-
-/** Every step that can't be skipped, in order, one action each. `paste` and `run` happen in Google's editor. */
-export const SETUP_STEPS: ReadonlyArray<{ title: string; detail: string; paste?: boolean; run?: boolean }> = [
-  { title: "Add your bank's address", detail: 'The one its payment e-mails come from.' },
-  { title: 'Create a project at script.google.com', detail: 'Sign in with the Gmail that gets those e-mails.', paste: true },
-  { title: 'Paste Code.gs', detail: 'Copy all of it and replace everything in theirs.', paste: true },
-  { title: 'Paste appsscript.json', detail: 'Turn on "Show appsscript.json" in Project settings to see it. Save both files.', paste: true },
-  { title: 'Run checkSetup', detail: 'Google warns that the app is not verified because it is yours: tap Advanced to continue. Allow it only to view your e-mail. If it asks to send or delete, stop.', run: true },
-  { title: 'Run createKey, once', detail: 'Copy the key from the log and keep it private.', run: true },
-  { title: 'Deploy it as a web app', detail: 'Execute as: Me. Access: Anyone. Copy the URL that ends in /exec.', run: true },
-  { title: 'Paste the URL and key here', detail: 'Tap Connect. Only e-mails from then on are added.' },
-]

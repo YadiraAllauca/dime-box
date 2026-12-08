@@ -27,6 +27,7 @@
 - [x] 4.7 Settings → Bank e-mails: senders, script copied to the clipboard, URL and key per mailbox, info button
 - [x] 4.8 Send both files from the phone (share sheet, WhatsApp) to finish on a computer
 - [x] 4.9 Limits: 3 Gmail accounts and 3 addresses in each, enforced when saving
+- [x] 4.10 Visual setup guide: drawings to step through, opened from the info button and from step 2
 
 ## 5. Tests and docs
 

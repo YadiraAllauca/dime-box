@@ -38,11 +38,11 @@ On a phone that can share files, the app SHALL say that the script is easier to 
 - **THEN** the app shows the buttons to copy each file
 
 ### Requirement: Setup help
-The screen SHALL have an info button that lists every step of the setup in order, one short action each.
+The screen SHALL have an info button that opens a visual guide to the setup: one drawing and one short action at a time, moved by tapping or swiping. Closing it midway SHALL keep the place. The words SHALL be enough without the drawings.
 
 #### Scenario: Open the help
 - **WHEN** the user taps the info button
-- **THEN** a sheet lists the steps from adding the bank's address to connecting, including which permission to accept
+- **THEN** the guide goes from finding the bank's address to connecting, including which permission to accept
 
 ### Requirement: Connect an e-mail script
 For each mailbox, the app SHALL let the user connect its Google Apps Script web app by entering its URL and key. A script already used by another mailbox SHALL be refused. The app SHALL accept only `https://script.google.com/macros/s/<id>/exec` URLs and SHALL test the connection before saving it.

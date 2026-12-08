@@ -94,10 +94,26 @@ it('offers no way to add more than three accounts or three senders', async () =>
   expect(first.queryByRole('button', { name: 'Deuna' })).not.toBeInTheDocument()
 })
 
-it('explains the steps from the info button', async () => {
+it('walks through the setup one drawing at a time, and keeps the place when closed', async () => {
   const user = userEvent.setup()
   render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <EmailCapturePage /> }])} />)
   await user.click(screen.getByRole('button', { name: 'How it works' }))
-  const help = within(screen.getByRole('dialog'))
-  for (const step of ['Paste Code.gs', 'Paste appsscript.json', 'Run checkSetup', 'Run createKey, once', 'Deploy it as a web app']) expect(help.getByText(step)).toBeVisible()
+  const guide = within(screen.getByRole('dialog'))
+  const title = () => guide.getByRole('heading').textContent
+  const seen = [title()]
+  for (let i = 0; i < 6; i++) {
+    await user.click(guide.getByRole('button', { name: 'Next' }))
+    seen.push(title())
+  }
+  expect(guide.getByText(/If it asks to send or delete e-mail, stop/)).toBeVisible()
+  await user.click(guide.getByRole('button', { name: 'Close' }))
+  await user.click(screen.getByRole('button', { name: 'How it works' }))
+  expect(title()).toBe('Allow only "view"')
+  while (guide.queryByRole('button', { name: 'Next' })) {
+    await user.click(guide.getByRole('button', { name: 'Next' }))
+    seen.push(title())
+  }
+  expect(seen).toEqual(["Find your bank's address", 'Create a project', 'Paste Code.gs', 'Show the second file', 'Paste appsscript.json', 'Save, then run checkSetup', 'Allow only "view"', 'Run createKey, once', 'Deploy as a web app', 'Connect it here'])
+  await user.click(guide.getByRole('button', { name: 'Got it' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })

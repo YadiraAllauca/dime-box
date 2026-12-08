@@ -1,13 +1,14 @@
 import { clsx } from 'clsx'
 import { formatDistanceToNow } from 'date-fns'
-import { Check, ChevronDown, ExternalLink, Info, Loader2, Mail, Plus, RefreshCw, Send, TriangleAlert, X } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Check, ChevronDown, ExternalLink, Info, Loader2, Mail, Play, Plus, RefreshCw, Send, TriangleAlert, X } from 'lucide-react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useEmailBoxes } from '@/db/hooks'
 import type { EmailBox } from '@/domain/types'
 import { Button, Field, IconButton, inputClass, Screen } from '@/ui/primitives'
 import { addEmailBox, addSender, connectEmailBox, disconnectEmailBox, removeEmailBox, removeSender, renameEmailBox, syncEmails } from './email'
 import { CopyRow } from './CopyRow'
-import { buildScript, KNOWN_SENDERS, MAX_EMAIL_BOXES, MAX_SENDERS, SCRIPT_MANIFEST, scriptFiles, SETUP_STEPS } from './emailScript'
+import { buildScript, KNOWN_SENDERS, MAX_EMAIL_BOXES, MAX_SENDERS, SCRIPT_MANIFEST, scriptFiles } from './emailScript'
+import { SetupGuide } from './SetupGuide'
 
 const pill = 'inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full px-4 text-sm font-semibold transition-colors disabled:opacity-40'
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -69,7 +70,7 @@ export function EmailCapturePage() {
             </div>
           )}
           <div className="space-y-5">
-            {boxes.map((box) => <Mailbox key={box.id} box={box} />)}
+            {boxes.map((box) => <Mailbox key={box.id} box={box} onGuide={() => setHelp(true)} />)}
           </div>
           {boxes.length < MAX_EMAIL_BOXES ? (
             <Button variant="ghost" className="mt-5 w-full" onClick={() => void addBox()}>
@@ -80,7 +81,7 @@ export function EmailCapturePage() {
           )}
         </>
       )}
-      <HelpSheet open={help} onClose={() => setHelp(false)} />
+      <SetupGuide open={help} onClose={() => setHelp(false)} />
     </Screen>
   )
 }
@@ -101,7 +102,7 @@ function Envelope({ tone, seal, children }: { tone: 'pending' | 'connected'; sea
 
 type StepId = 'senders' | 'script' | 'connect'
 
-function Mailbox({ box }: { box: EmailBox }) {
+function Mailbox({ box, onGuide }: { box: EmailBox; onGuide: () => void }) {
   const connected = isConnected(box)
   const hasSenders = box.senders.length > 0
   // A finished account starts folded; a new one opens on what is missing.
@@ -139,7 +140,7 @@ function Mailbox({ box }: { box: EmailBox }) {
           {!connected && <Button className="mt-5 w-full" disabled={!hasSenders} onClick={() => setStep('script')}>Continue</Button>}
         </Step>
         <Step n={2} title="Put the script in that Gmail" done={connected} summary={connected ? 'Copy it again after changing addresses' : undefined} open={step === 'script'} onToggle={() => toggle('script')}>
-          <Script box={box} connected={connected} />
+          <Script box={box} connected={connected} onGuide={onGuide} />
           {!connected && hasSenders && <Button className="mt-5 w-full" onClick={() => setStep('connect')}>I have the URL and key</Button>}
         </Step>
         <Step n={3} title="Connect it" done={connected} summary={connected ? 'Connected' : undefined} open={step === 'connect'} onToggle={() => toggle('connect')}>
@@ -260,7 +261,7 @@ function canSend(senders: readonly string[]): boolean {
   return navigator.canShare?.({ files: scriptFiles(senders) }) ?? false
 }
 
-function Script({ box, connected }: { box: EmailBox; connected: boolean }) {
+function Script({ box, connected, onGuide }: { box: EmailBox; connected: boolean; onGuide: () => void }) {
   const [copyHere, setCopyHere] = useState(false)
   if (box.senders.length === 0) return <p className="text-sm text-muted">Add the bank's address in step 1 first. The script is written for it.</p>
   const send = canSend(box.senders)
@@ -281,14 +282,9 @@ function Script({ box, connected }: { box: EmailBox; connected: boolean }) {
       {connected ? (
         <p className="mt-5 text-sm text-muted">After changing addresses, paste Code.gs again. Then tap Deploy, Manage deployments, Edit, New version. The URL and key stay the same.</p>
       ) : (
-        <dl className="mt-4 space-y-4 border-t border-line pt-5 text-sm">
-          {SETUP_STEPS.filter((s) => s.run || (send && !copyHere && s.paste)).map((s) => (
-            <div key={s.title}>
-              <dt className="text-[15px] font-medium">{s.title}</dt>
-              <dd className="mt-0.5 text-muted">{s.detail}</dd>
-            </div>
-          ))}
-        </dl>
+        <button type="button" className={`${pill} mt-4 w-full bg-accent-soft`} onClick={onGuide}>
+          <Play className="size-4 fill-current" aria-hidden /> Show me each step
+        </button>
       )}
     </>
   )
@@ -361,48 +357,5 @@ function Connection({ box, connected, onConnected }: { box: EmailBox; connected:
       </Button>
       <p className="text-sm text-muted">Both stay on this phone and are never included in backups.</p>
     </form>
-  )
-}
-
-function HelpSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const d = ref.current
-    if (!d) return
-    if (open && !d.open) d.showModal()
-    if (!open && d.open) d.close()
-  }, [open])
-  return (
-    <dialog
-      ref={ref}
-      onClose={onClose}
-      // Tap outside or Back closes it (light dismiss).
-      {...{ closedby: 'any' }}
-      aria-label="How it works"
-      className="mx-auto mt-auto mb-0 max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-[32px] bg-surface p-0 backdrop:bg-ink/40"
-    >
-      <div className="sticky top-0 flex items-center justify-between bg-surface px-6 pt-5 pb-3">
-        <h2 className="text-xl font-semibold">How it works</h2>
-        <button type="button" onClick={onClose} aria-label="Close" className="grid size-11 place-items-center rounded-full bg-chip">
-          <X className="size-5" />
-        </button>
-      </div>
-      <div className="px-6 pb-8">
-        <p className="text-[15px] text-muted">Your bank e-mails you each payment. Dime Box reads those e-mails and records them when you open the app.</p>
-        <ol className="mt-6 space-y-4">
-          {SETUP_STEPS.map((step, i) => (
-            <li key={step.title} className="flex gap-4">
-              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft font-bold" aria-hidden>{i + 1}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block font-semibold">{step.title}</span>
-                <span className="block text-sm text-muted">{step.detail}</span>
-              </span>
-            </li>
-          ))}
-        </ol>
-        <p className="mt-6 text-sm text-muted">Easier on a computer: step 2 of each account sends both files to your WhatsApp. You do this once for each Gmail.</p>
-        <Button className="mt-5 w-full" onClick={onClose}>Got it</Button>
-      </div>
-    </dialog>
   )
 }
