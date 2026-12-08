@@ -14,6 +14,9 @@ const message = (p: object = {}) => ({ id: 'm1', from: 'alerts@bank.test', recei
 const page = (messages: unknown[], nextPageToken?: string) => reply({ ok: true, messages, nextPageToken })
 const sent = (call: number) => JSON.parse(fetchMock.mock.calls[call]![1].body as string) as { key: string; since: number; pageToken?: string }
 
+const extract = vi.hoisted(() => vi.fn<(input: object) => Promise<object[]>>())
+vi.mock('@/features/ai/classifier', () => ({ extractTransactions: extract }))
+
 let email: typeof import('./email')
 
 beforeEach(async () => {
@@ -76,6 +79,23 @@ describe('syncEmails', () => {
     expect(await email.syncEmails({ force: true })).toBe(0)
     expect(await db.captures.toArray()).toEqual([expect.objectContaining({ origin: 'email', sourceApp: 'alerts@bank.test', receivedAt: T0 + MIN, status: 'pending' })])
     expect((await getSettings()).emailSyncedAt).toBe(T0 + 10 * MIN)
+  })
+
+  it('classifies e-mails that arrived before the API key was added, telling Claude who sent them', async () => {
+    await connected()
+    await setSetting('aiAutoClassify', true)
+    fetchMock.mockImplementation(async () => page([message({ text: 'Recibiste $5,00' })]))
+    await email.syncEmails()
+    expect(extract).not.toHaveBeenCalled()
+
+    const deuna = { id: 'deuna', name: 'Deuna', kind: 'bank' as const, currency: 'USD', initialBalance: 0, archived: false, createdAt: 0 }
+    await db.accounts.add(deuna)
+    extract.mockResolvedValue([{ line: 'x', suggestion: { isTransaction: true, type: 'income', amount: 500, accountId: 'deuna', confidence: 0.95 } }])
+    await setSetting('anthropicApiKey', 'test')
+    await email.syncEmails({ force: true })
+    await vi.waitFor(async () => expect(await db.transactions.toArray()).toEqual([expect.objectContaining({ type: 'income', amount: 500, accountId: 'deuna' })]))
+    expect(extract).toHaveBeenCalledTimes(1)
+    expect(extract.mock.calls[0]![0]).toEqual({ text: 'Recibiste $5,00', sender: 'alerts@bank.test' })
   })
 
   it('never imports messages from before the connection', async () => {

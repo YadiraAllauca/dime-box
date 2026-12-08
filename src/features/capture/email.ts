@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { db } from '@/db/db'
 import { DEFAULT_SETTINGS, getSettings, type Settings } from '@/db/settings'
-import { classifyIfEnabled, IncomingCaptureSchema, storeCapture } from './pipeline'
+import { classifyPendingEmails, IncomingCaptureSchema, storeCapture } from './pipeline'
 
 /**
  * Bank e-mails, read through the user's own Google Apps Script
@@ -115,10 +115,9 @@ async function syncOnce(): Promise<number> {
         await db.emailSeen.add({ id: message.id, seenAt: startedAt })
         return storeCapture({ origin: 'email', text: message.text, sourceApp: message.from, receivedAt: message.receivedAt })
       })
-      if (!id) continue
-      added++
-      await classifyIfEnabled(id)
+      if (id) added++
     }
+    await classifyPendingEmails()
     await db.transaction('rw', [db.settings, db.emailSeen], async () => {
       if (!(await stillConnected())) return
       await putSettings({ emailSyncedAt: startedAt, emailSyncError: '' })

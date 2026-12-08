@@ -53,7 +53,9 @@ const SYSTEM = `You read what the user captured on their phone (bank or wallet n
 Rules:
 - Money leaving the user's account is an "expense"; money received is "income"; moving between the user's own accounts is a "transfer".
 - Pick category_id only from the provided list; choose the closest match by meaning, in any language.
-- Use account_id only when the text identifies the account (bank name, card last digits).
+- Use account_id only when the text or its sender identifies the account (bank name, card last digits).
+- A bank message often shows two accounts. The user's own is the origin when they paid or sent money ("Pagaste", "You sent") and the destination when they received it ("Recibiste", "You received"). Match its last digits first; masks may show only two or three.
+- When no digits match, the bank or wallet that sent the message identifies the account if exactly one account is named after it, ignoring spaces, case and punctuation ("alerts@mybankapp.com" and "My Bank").
 - One input may contain several movements, possibly on different accounts ("25 on lunch with the visa, 10 on a taxi in cash and I got paid 500"): return each one as its own item.
 - Screenshots of a bank or wallet app often show a list of movements: return one item per row, every row that is visible, even if there are many. Never return only the first or the most recent, and never merge rows into a total. Skip balances, totals and pending holds that are not movements.
 - A photo of a purchase receipt, ticket or invoice is ONE movement: use the total paid (after discounts and tax), the merchant and the receipt date. Never return one item per product line.
@@ -95,7 +97,12 @@ function setup(ctx: ClassifyContext) {
   return { client, system, today }
 }
 
-export type ExtractionInput = { text: string } | { image: CaptureImage }
+/** `sender`: the app or e-mail address the text came from, when known. */
+export type ExtractionInput = { text: string; sender?: string } | { image: CaptureImage }
+
+export function textPrompt({ text, sender }: { text: string; sender?: string }, today: string): string {
+  return `${today}\n${sender ? `Sent by: ${sender}\n` : ''}Captured text:\n"""\n${text}\n"""`
+}
 
 /** Extract every transaction in captured text or a screenshot. */
 export async function extractTransactions(
@@ -112,7 +119,7 @@ export async function extractTransactions(
             text: `${today}\nThis is a screenshot or photo the user captured. If it is a list of movements, return one item per row, top to bottom, using each row's own date. If it is a receipt or invoice, return one item with its total.`,
           },
         ]
-      : [{ type: 'text', text: `${today}\nCaptured text:\n"""\n${input.text}\n"""` }]
+      : [{ type: 'text', text: textPrompt(input, today) }]
 
   const response = await client.messages.parse({
     model: ctx.model,

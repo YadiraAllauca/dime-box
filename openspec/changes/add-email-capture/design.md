@@ -24,12 +24,12 @@ Checked on 2026-12-07: the owner published a test web app that returned invented
 - **Several phones.** The script keeps no "delivered" mark; each phone tracks its own position. Two connected phones each import the same movements, as their data is separate.
 - **Device-only state.** `emailScriptUrl`, `emailScriptKey`, `emailConnectedAt`, `emailSyncedAt` and `emailSyncError` join `DEVICE_ONLY_SETTING_KEYS`. `emailSeen` stays out of backups, like the capture inbox.
 - **Cadence.** On start and on resume, at most once a minute, with one sync at a time. "Sync now" skips the wait. Automatic failures are silent except for the status in Settings.
-- **Reading the text.** The existing classifier reads it. `parseAmount()` already handles both `$5,00` and `$40.00`. The account is matched by its last digits, so the guide asks the owner to fill in that field.
+- **Reading the text.** The existing classifier reads it. `parseAmount()` already handles both `$5,00` and `$40.00`. Claude also gets the sender. The account is matched by its last digits first (origin for payments, destination for receipts), then by an account named after the sender. Each sync also classifies e-mails still pending, such as those that arrived before the API key was added.
 
 ## Data leaving the device
 
 - To Google: the key and a date, sent to the owner's own script. The e-mails are already in that Google account.
-- To Claude: the text of the matched e-mails, only under the existing classification settings. It includes counterparty names and masked account numbers. Text is capped and stripped of markup.
+- To Claude: the text of the matched e-mails, only under the existing classification settings. It includes the sender, counterparty names and masked account numbers. The sender (app name or address) is now sent for notifications too. Text is capped and stripped of markup.
 
 ## Risks / Trade-offs
 

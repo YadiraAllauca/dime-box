@@ -19,6 +19,7 @@ Native (Capacitor) code: none. The sync is plain web code.
 - `email-capture`: bringing bank e-mails into the capture inbox through the owner's own Apps Script.
 
 ### Modified Capabilities
+- `ai-classification`: Claude is also told which app or address sent the text, to recognize the account.
 
 ## Impact
 

@@ -45,6 +45,17 @@ export async function classifyIfEnabled(id: string): Promise<void> {
   if (settings.aiAutoClassify && settings.anthropicApiKey) void classifyCapture(id)
 }
 
+/**
+ * Classify the e-mails that were never read: new ones, and any left from when there was
+ * no API key or the app was closed midway. Ones the user sent back to review are left alone.
+ */
+export async function classifyPendingEmails(): Promise<void> {
+  const settings = await getSettings()
+  if (!settings.aiAutoClassify || !settings.anthropicApiKey) return
+  const pending = await db.captures.where('status').equals('pending').filter((c) => c.origin === 'email' && !c.reviewReason && !inFlight.has(c.id)).toArray()
+  for (const c of pending) void classifyCapture(c.id)
+}
+
 export const CaptureImageSchema = z.object({
   mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
   // Base64; the API accepts up to 5 MB per image.
@@ -159,7 +170,7 @@ async function runClassification(id: string): Promise<void> {
   try {
     // Lazy-load the Anthropic SDK so it isn't in the startup bundle.
     const { extractTransactions } = await import('@/features/ai/classifier')
-    const found = await extractTransactions(item.image ? { image: item.image } : { text: item.text }, ctx)
+    const found = await extractTransactions(item.image ? { image: item.image } : { text: item.text, ...(item.sourceApp ? { sender: item.sourceApp } : {}) }, ctx)
     await oneAtATime(async () => {
       if (found.length === 0) {
         await applySuggestion(id, item.receivedAt, item.text, { isTransaction: false, type: 'expense', amount: 0, confidence: 0.95 }, env)

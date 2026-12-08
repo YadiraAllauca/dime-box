@@ -26,6 +26,13 @@ While connected, the app SHALL request new messages when it starts or returns to
 - **WHEN** the user connects an account that already holds older bank e-mails
 - **THEN** those older e-mails are not imported
 
+### Requirement: Classify pending e-mails
+When automatic classification is on and an API key is set, a successful sync SHALL also classify e-mail captures that were never classified, except those the user sent back to review.
+
+#### Scenario: Key added later
+- **WHEN** an e-mail was imported without an API key, and the user adds one and syncs
+- **THEN** the e-mail is classified without tapping Classify
+
 ### Requirement: Each e-mail once
 The app SHALL import each Gmail message at most once per device, and a failed sync SHALL NOT skip messages.
 

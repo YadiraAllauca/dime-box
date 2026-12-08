@@ -1,5 +1,5 @@
 import type { Account, Category } from '@/domain/types'
-import { parseModelDate, toSuggestion, type Classification } from './classifier'
+import { parseModelDate, textPrompt, toSuggestion, type Classification } from './classifier'
 
 const categories: Category[] = [
   { id: 'food', name: 'Food & Dining', kind: 'expense', icon: 'utensils', archived: false, createdAt: 0 },
@@ -46,6 +46,13 @@ describe('toSuggestion', () => {
 
   it('is not a transaction without an amount', () => {
     expect(toSuggestion({ ...base, amount: '' }, { categories, accounts }).isTransaction).toBe(false)
+  })
+})
+
+describe('textPrompt', () => {
+  it('says who sent the text when known', () => {
+    expect(textPrompt({ text: 'Recibiste $5,00', sender: 'alerts@bank.test' }, 'Today')).toBe('Today\nSent by: alerts@bank.test\nCaptured text:\n"""\nRecibiste $5,00\n"""')
+    expect(textPrompt({ text: 'taxi 12' }, 'Today')).not.toContain('Sent by')
   })
 })
 
