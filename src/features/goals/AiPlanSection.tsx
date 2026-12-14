@@ -7,16 +7,17 @@ import { useBudgets, useCategories, useCategoryMap } from '@/db/hooks'
 import { saveBudget } from '@/db/repo'
 import { setSetting, useSettings } from '@/db/settings'
 import { StoredPlanSchema, validatePlan, type BudgetPlan, type PlanRequest } from '@/domain/budgetPlan'
-import type { GoalForecast, MonthlyPicture } from '@/domain/insights'
+import { unsortedShare } from '@/domain/categorySort'
 import { formatMoney } from '@/domain/money'
-import type { Goal } from '@/domain/types'
 import { AiNotConfiguredError } from '@/features/ai/errors'
 import { useDebts } from '@/features/debts/useDebts'
 import { categoryFill } from '@/ui/categoryColors'
 import { Button, IconTile } from '@/ui/primitives'
+import { usePlanInputs } from './usePlanInputs'
 
 /** "Plan next month with Claude": ask, review the proposed limits, apply the ones you keep. */
-export function AiPlanSection({ picture, forecasts }: { picture: MonthlyPicture; forecasts: Array<{ goal: Goal; forecast: GoalForecast }> }) {
+export function AiPlanSection() {
+  const { picture, history, forecasts } = usePlanInputs()
   const settings = useSettings()
   const categories = useCategories()
   const categoryMap = useCategoryMap()
@@ -32,6 +33,7 @@ export function AiPlanSection({ picture, forecasts }: { picture: MonthlyPicture;
   const currentBudget = useMemo(() => new Map(budgets.filter((b) => b.period === 'monthly').map((b) => [b.categoryId, b.limit])), [budgets])
   const goalNames = new Map(forecasts.map(({ goal }) => [goal.id, goal.name]))
   const average = new Map(picture.byCategory.map((c) => [c.categoryId, c.average]))
+  const unsorted = unsortedShare(picture.byCategory, picture.spending, categories)
 
   async function ask() {
     setBusy(true)
@@ -51,7 +53,17 @@ export function AiPlanSection({ picture, forecasts }: { picture: MonthlyPicture;
         left: picture.left,
         categories: expense
           .filter((c) => average.has(c.id) || currentBudget.has(c.id))
-          .map((c) => ({ id: c.id, name: c.name, average: average.get(c.id) ?? 0, ...(currentBudget.has(c.id) ? { budget: currentBudget.get(c.id)! } : {}) })),
+          .map((c) => {
+            const parent = c.parentId ? categoryMap.get(c.parentId)?.name : undefined
+            const h = history.get(c.id)
+            return {
+              id: c.id,
+              name: parent ? `${parent} > ${c.name}` : c.name,
+              average: average.get(c.id) ?? 0,
+              ...(currentBudget.has(c.id) ? { budget: currentBudget.get(c.id)! } : {}),
+              ...(h ? { history: h } : {}),
+            }
+          }),
         debts: (debts ?? [])
           .filter((d) => !d.debt.paidOffAt)
           .map(({ debt, status }) => ({
@@ -72,7 +84,8 @@ export function AiPlanSection({ picture, forecasts }: { picture: MonthlyPicture;
       }
       const { requestPlan } = await import('@/features/ai/planner')
       const out = await requestPlan(request, { apiKey: settings.anthropicApiKey, model: settings.aiModel })
-      const next = validatePlan(out, { categories, goalIds: forecasts.map(({ goal }) => goal.id), month, now })
+      const spend = new Map(request.categories.map((c) => [c.id, { average: c.average, scheduled: c.history?.scheduled ?? 0 }]))
+      const next = validatePlan(out, { categories, goalIds: forecasts.map(({ goal }) => goal.id), month, now, spend })
       await setSetting('budgetPlan', next)
       setUnselected(new Set())
     } catch (e) {
@@ -96,12 +109,17 @@ export function AiPlanSection({ picture, forecasts }: { picture: MonthlyPicture;
         <p className="flex items-center gap-2 font-semibold">
           <Sparkles className="size-5 text-accent" aria-hidden /> Plan next month with Claude
         </p>
-        <p className="mt-1 text-sm text-white/70">It reads your averages, debts and goals and proposes a limit for each category.</p>
         <Button variant="accent" className="mt-4 w-full" disabled={busy || picture.months === 0} onClick={ask}>
           {busy ? <><Loader2 className="size-5 animate-spin" /> Reading your numbers…</> : plan ? 'Make a new plan' : 'Make my plan'}
         </Button>
-        {picture.months === 0 && <p className="mt-2 text-sm text-white/70">Available after your first full month of history.</p>}
-        <p className="mt-3 text-xs text-white/55">Only monthly totals by category, debt and goal amounts are sent. No individual movements, notes or account names.</p>
+        {picture.months === 0 && <p className="mt-2 text-sm text-white/70">After your first full month.</p>}
+        {unsorted.share >= 0.1 && (
+          <Link to="/sort" className="mt-3 flex items-center justify-between gap-3 rounded-tile bg-white/10 px-4 py-3 text-sm font-semibold">
+            <span>{formatMoney(unsorted.amount, settings.baseCurrency)} a month in Other</span>
+            <span className="text-accent">Sort first</span>
+          </Link>
+        )}
+        <p className="mt-3 text-xs text-white/55">Sends totals only. No movements, payees or accounts.</p>
       </div>
 
       {error && (
@@ -125,7 +143,9 @@ export function AiPlanSection({ picture, forecasts }: { picture: MonthlyPicture;
                 {plan.budgets.map((b) => {
                   const c = categoryMap.get(b.categoryId)
                   const now = currentBudget.get(b.categoryId)
-                  const was = now ?? average.get(b.categoryId)
+                  const spent = average.get(b.categoryId)
+                  const was = now ?? spent
+                  const frees = b.action === 'trim' && spent !== undefined && b.limit < spent ? spent - b.limit : 0
                   const on = !unselected.has(b.categoryId)
                   return (
                     <li key={b.categoryId}>
@@ -145,14 +165,29 @@ export function AiPlanSection({ picture, forecasts }: { picture: MonthlyPicture;
                         <IconTile icon={c?.icon} fill={categoryFill(c)} />
                         <span className="min-w-0 flex-1">
                           <span className="flex justify-between gap-2">
-                            <span className="truncate font-medium">{c?.name ?? 'Category'}</span>
+                            <span className="flex min-w-0 items-center gap-2">
+                              <span className="truncate font-medium">{c?.name ?? 'Category'}</span>
+                              {b.action && (
+                                <span className={clsx('shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold', b.action === 'trim' ? 'bg-gain-soft text-gain-ink' : 'bg-ink/5 text-muted')}>
+                                  {b.action === 'trim' ? 'Trim' : 'Keep'}
+                                </span>
+                              )}
+                            </span>
                             <span className="shrink-0 font-bold tabular-nums">{formatMoney(b.limit, settings.baseCurrency)}</span>
                           </span>
-                          {was !== undefined && (
-                            <span className={clsx('block text-sm tabular-nums', b.limit < was ? 'text-gain-ink' : 'text-muted')}>
-                              {now !== undefined ? 'Budget now' : 'You spend'} {formatMoney(was, settings.baseCurrency)}
-                              {b.limit < was ? `, ${formatMoney(was - b.limit, settings.baseCurrency)} less` : ''}
+                          {b.action ? (
+                            <span className={clsx('block text-sm tabular-nums', frees > 0 ? 'text-gain-ink' : 'text-muted')}>
+                              {spent !== undefined ? `You spend ${formatMoney(spent, settings.baseCurrency)} a month` : 'No spending in these months'}
+                              {frees > 0 ? `, frees ${formatMoney(frees, settings.baseCurrency)}` : b.action === 'keep' && spent !== undefined ? ', covers a normal month' : ''}
+                              {now !== undefined ? `. Budget now ${formatMoney(now, settings.baseCurrency)}` : ''}
                             </span>
+                          ) : (
+                            was !== undefined && (
+                              <span className={clsx('block text-sm tabular-nums', b.limit < was ? 'text-gain-ink' : 'text-muted')}>
+                                {now !== undefined ? 'Budget now' : 'You spend'} {formatMoney(was, settings.baseCurrency)}
+                                {b.limit < was ? `, ${formatMoney(was - b.limit, settings.baseCurrency)} less` : ''}
+                              </span>
+                            )
                           )}
                           <span className="block text-sm text-muted">{b.reason}</span>
                         </span>
@@ -194,7 +229,7 @@ export function AiPlanSection({ picture, forecasts }: { picture: MonthlyPicture;
 
           {plan.tips.length > 0 && (
             <div className="rounded-card bg-surface p-5">
-              <h3 className="font-semibold">Habits to try</h3>
+              <h3 className="font-semibold">Worth trying</h3>
               <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm">
                 {plan.tips.map((t) => (
                   <li key={t}>{t}</li>

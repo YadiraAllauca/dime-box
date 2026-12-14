@@ -1,5 +1,6 @@
 import { loanStatus, splitPayment } from '@/domain/loans'
 import { debtStatus, linkEffect, monthlyInterest, nextPaymentDate } from '@/domain/debts'
+import { SortUndoSchema, type NewCategory, type SortUndo } from '@/domain/categorySort'
 import { dueOccurrences } from '@/domain/recurring'
 import { isFinished, linkProblem } from '@/domain/tempBudgets'
 import type { Account, Budget, CardSettings, CaptureItem, Category, Debt, Goal, Loan, Recurring, TempBudget, Transaction } from '@/domain/types'
@@ -662,4 +663,58 @@ export async function addCapture(
   const id = crypto.randomUUID()
   await db.captures.add({ receivedAt: Date.now(), ...input, id, status: 'pending' })
   return id
+}
+
+/**
+ * Apply a sort batch in one step: create the new categories, move the movements, and keep what undo needs.
+ * Each move's `target` is a category id or the `key` of one of `newCategories`.
+ */
+export async function applySort(input: { newCategories: readonly NewCategory[]; moves: ReadonlyArray<{ txIds: readonly string[]; target: string }> }): Promise<number> {
+  return db.transaction('rw', [db.categories, db.transactions, db.settings], async () => {
+    const now = Date.now()
+    const wanted = new Set(input.moves.map((m) => m.target))
+    const created = new Map<string, string>()
+    for (const [i, n] of input.newCategories.entries()) {
+      if (!wanted.has(n.key)) continue
+      const id = crypto.randomUUID()
+      // createdAt offset keeps the batch in the proposed order in lists.
+      await db.categories.add({ id, name: n.name, kind: n.kind, icon: n.icon, archived: false, createdAt: now + i })
+      created.set(n.key, id)
+    }
+    const undo: SortUndo = { appliedAt: now, createdCategoryIds: [...created.values()], moves: [] }
+    for (const move of input.moves) {
+      const to = created.get(move.target) ?? move.target
+      const category = await db.categories.get(to)
+      if (!category) continue
+      for (const t of await db.transactions.bulkGet([...move.txIds])) {
+        if (!t || !t.categoryId || t.type !== category.kind || t.categoryId === to) continue
+        undo.moves.push({ id: t.id, from: t.categoryId, to })
+        await db.transactions.update(t.id, { categoryId: to, updatedAt: now })
+      }
+    }
+    await db.settings.put({ key: 'lastCategorySort', value: undo })
+    return undo.moves.length
+  })
+}
+
+/** Undo the last sort batch. Movements edited since keep their category; created categories go only if empty again. */
+export async function undoSort(): Promise<number> {
+  return db.transaction('rw', [db.categories, db.transactions, db.budgets, db.settings], async () => {
+    const stored = SortUndoSchema.safeParse((await db.settings.get('lastCategorySort'))?.value)
+    await db.settings.put({ key: 'lastCategorySort', value: null })
+    if (!stored.success) return 0
+    const now = Date.now()
+    let restored = 0
+    for (const m of stored.data.moves) {
+      const t = await db.transactions.get(m.id)
+      if (!t || t.categoryId !== m.to) continue
+      await db.transactions.update(m.id, { categoryId: m.from, updatedAt: now })
+      restored += 1
+    }
+    for (const id of stored.data.createdCategoryIds) {
+      const inUse = (await db.transactions.where('categoryId').equals(id).count()) > 0 || (await db.budgets.where('categoryId').equals(id).count()) > 0
+      if (!inUse) await db.categories.delete(id)
+    }
+    return restored
+  })
 }

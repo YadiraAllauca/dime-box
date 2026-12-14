@@ -26,6 +26,8 @@ export interface Settings {
   budgetAlertsSent: string[]
   /** Last plan from Claude, see `domain/budgetPlan.ts`. Validated with `StoredPlanSchema` when read. */
   budgetPlan: unknown
+  /** Undo record of the last "Sort Others" batch, see `domain/categorySort.ts`. Device-only. */
+  lastCategorySort: unknown
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -43,6 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
   cardReminders: true,
   budgetAlertsSent: [],
   budgetPlan: null,
+  lastCategorySort: null,
 }
 
 /**
@@ -55,6 +58,7 @@ export const DEVICE_ONLY_SETTING_KEYS: ReadonlySet<string> = new Set<keyof Setti
   'budgetNotifications',
   'cardReminders',
   'budgetAlertsSent',
+  'lastCategorySort',
 ])
 
 export async function getSettings(): Promise<Settings> {

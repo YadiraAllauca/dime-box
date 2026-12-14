@@ -1,5 +1,7 @@
 import { clsx } from 'clsx'
+import { Sparkles } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { useCategories } from '@/db/hooks'
 import { saveCategory } from '@/db/repo'
 import type { Category, CategoryKind } from '@/domain/types'
@@ -20,7 +22,15 @@ export function CategoriesPage() {
   const list = categories.filter((c) => c.kind === kind).sort((a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name))
 
   return (
-    <Screen back title="Categories">
+    <Screen
+      back
+      title="Categories"
+      action={
+        <Link to="/sort" className="flex items-center gap-1.5 rounded-full bg-surface px-4 py-2.5 text-sm font-semibold">
+          <Sparkles className="size-4" aria-hidden /> Sort Others
+        </Link>
+      }
+    >
       <Segmented label="Category type" value={kind} options={KINDS} onChange={setKind} />
 
       {editing ? (

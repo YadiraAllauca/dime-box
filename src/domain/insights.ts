@@ -101,3 +101,50 @@ export function goalForecast(goal: Pick<Goal, 'target' | 'targetDate'>, balance:
   }
   return out
 }
+
+/** How a category was spent over the averaged months: enough to tell a steady need from spending with room in it. */
+export interface CategoryHistory {
+  /** Total of each averaged month, oldest first. */
+  monthly: Minor[]
+  /** Number of expenses in the whole window. */
+  purchases: number
+  /** Median expense. */
+  typical: Minor
+  biggest: Minor
+  /** Average per month that came from a schedule (rent, subscriptions, instalments): not open to trimming. */
+  scheduled: Minor
+}
+
+/** Per expense category, the shape of its spending over the months `picture` averages. Empty without a full month. */
+export function categoryHistory(
+  txs: readonly Pick<Transaction, 'type' | 'amount' | 'date' | 'categoryId' | 'recurringId'>[],
+  picture: Pick<MonthlyPicture, 'months' | 'from' | 'to'>,
+): Map<string, CategoryHistory> {
+  const out = new Map<string, CategoryHistory>()
+  const { months, from, to } = picture
+  if (months === 0 || from === undefined || to === undefined) return out
+  const amounts = new Map<string, number[]>()
+  const scheduled = new Map<string, number>()
+  for (const t of txs) {
+    if (t.type !== 'expense' || !t.categoryId || t.date < from || t.date > to) continue
+    let h = out.get(t.categoryId)
+    if (!h) {
+      h = { monthly: Array.from({ length: months }, () => 0), purchases: 0, typical: 0, biggest: 0, scheduled: 0 }
+      out.set(t.categoryId, h)
+      amounts.set(t.categoryId, [])
+    }
+    const month = Math.min(months - 1, Math.max(0, differenceInCalendarMonths(t.date, from)))
+    h.monthly[month] = (h.monthly[month] ?? 0) + t.amount
+    h.purchases += 1
+    h.biggest = Math.max(h.biggest, t.amount)
+    amounts.get(t.categoryId)!.push(t.amount)
+    if (t.recurringId) scheduled.set(t.categoryId, (scheduled.get(t.categoryId) ?? 0) + t.amount)
+  }
+  for (const [id, h] of out) {
+    const sorted = amounts.get(id)!.sort((a, b) => a - b)
+    const mid = sorted.length >> 1
+    h.typical = sorted.length % 2 ? sorted[mid]! : Math.round((sorted[mid - 1]! + sorted[mid]!) / 2)
+    h.scheduled = Math.round((scheduled.get(id) ?? 0) / months)
+  }
+  return out
+}

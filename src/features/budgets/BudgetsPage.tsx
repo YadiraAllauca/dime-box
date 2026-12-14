@@ -1,8 +1,8 @@
 import { clsx } from 'clsx'
 import { format } from 'date-fns'
 import { CalendarRange, ChevronRight, CircleAlert, Plus, Repeat, TriangleAlert, X } from 'lucide-react'
-import { Link, useSearchParams } from 'react-router'
-import { useMemo, useState, type ReactNode } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useBudgets, useCategoryMap } from '@/db/hooks'
 import { saveBudget } from '@/db/repo'
 import { useSettings } from '@/db/settings'
@@ -12,6 +12,7 @@ import type { Budget } from '@/domain/types'
 import { CategoryPicker } from '@/features/transactions/CategoryPicker'
 import { categoryFill } from '@/ui/categoryColors'
 import { BigAmount, IconButton, IconTile, Screen, Segmented } from '@/ui/primitives'
+import { AiPlanSection } from '@/features/goals/AiPlanSection'
 import { PlanView } from '@/features/goals/PlanPage'
 import { StartCard } from '@/ui/StartCard'
 import { AmountField, FormActions, FormCard, FormError, FormGroup, FormSummary } from '@/ui/form'
@@ -97,6 +98,12 @@ function BudgetsView({ adding, setAdding }: { adding: AddFlow; setAdding: (v: Ad
   // The total only says something new when there are several monthly budgets to add up.
   const showSummary = monthly.length >= 2
   const done = () => setAdding(undefined)
+  // "Set limits with Claude" in Goals lands here, at the plan.
+  const planRef = useRef<HTMLDivElement>(null)
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash === '#plan') planRef.current?.scrollIntoView({ block: 'start' })
+  }, [hash])
 
   return (
     <>
@@ -165,6 +172,10 @@ function BudgetsView({ adding, setAdding }: { adding: AddFlow; setAdding: (v: Ad
           ))}
         </Section>
       )}
+
+      <div ref={planRef} id="plan" className="mt-7 scroll-mt-4">
+        <AiPlanSection />
+      </div>
     </>
   )
 }

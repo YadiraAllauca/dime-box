@@ -1,21 +1,19 @@
 import { clsx } from 'clsx'
 import { format } from 'date-fns'
-import { useLiveQuery } from 'dexie-react-hooks'
-import { Target } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
-import { db } from '@/db/db'
-import { useBalances, useCategoryMap, useTransactions } from '@/db/hooks'
+import { Sparkles, Target } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { useCategoryMap } from '@/db/hooks'
 import { deleteGoal } from '@/db/repo'
 import { useSettings } from '@/db/settings'
-import { goalForecast, monthlyPicture, type GoalForecast, type MonthlyPicture } from '@/domain/insights'
+import type { GoalForecast, MonthlyPicture } from '@/domain/insights'
 import { formatMoney } from '@/domain/money'
 import type { Goal } from '@/domain/types'
 import { categoryFill } from '@/ui/categoryColors'
-import { Navigate } from 'react-router'
+import { Link, Navigate } from 'react-router'
 import { BigAmount, IconTile } from '@/ui/primitives'
 import { StartCard } from '@/ui/StartCard'
 import { GoalForm } from './GoalForm'
-import { AiPlanSection } from './AiPlanSection'
+import { usePlanInputs } from './usePlanInputs'
 
 /** `/plan` lives on the Plan tab now, as its "Goals" view. */
 export function PlanPage() {
@@ -25,20 +23,11 @@ export function PlanPage() {
 /** The monthly picture, goals with their forecast, and the plan from Claude. Shown inside Budgets. */
 export function PlanView({ adding, setAdding }: { adding: boolean; setAdding: (v: boolean) => void }) {
   const { baseCurrency } = useSettings()
-  const txs = useTransactions()
-  const goals = useLiveQuery(() => db.goals.toArray().then((g) => g.sort((a, b) => a.createdAt - b.createdAt)), [])
-  const { byAccount, accounts } = useBalances()
-  const [now] = useState(() => Date.now())
-  const picture = useMemo(() => monthlyPicture(txs, now), [txs, now])
-
-  const forecasts = useMemo(
-    () => (goals ?? []).map((g) => ({ goal: g, forecast: goalForecast(g, g.accountId ? (byAccount.get(g.accountId) ?? 0) : 0, picture.left, now) })),
-    [goals, byAccount, picture.left, now],
-  )
+  const { goals, accounts, picture, forecasts } = usePlanInputs()
 
   return (
     <>
-      {/* Three steps that build on each other: what you want, what you can put aside, and how to get there sooner. */}
+      {/* Two steps that build on each other: what you want and what you can put aside. The limits live in Budgets. */}
       <Step n={1} title="Your goals" note="What you're saving for, and when you get there at today's pace.">
         {adding && <GoalForm currency={baseCurrency} onDone={() => setAdding(false)} />}
         {goals?.length === 0 && !adding && (
@@ -65,9 +54,9 @@ export function PlanView({ adding, setAdding }: { adding: boolean; setAdding: (v
         <MonthCard picture={picture} currency={baseCurrency} />
       </Step>
 
-      <Step n={3} title="Get there sooner" note="Claude suggests spending limits so more is left for your goals. You choose what to apply.">
-        <AiPlanSection picture={picture} forecasts={forecasts} />
-      </Step>
+      <Link to="/budgets#plan" className="mt-5 flex items-center justify-center gap-2 rounded-full bg-ink px-5 py-3.5 font-semibold text-white">
+        <Sparkles className="size-5 text-accent" aria-hidden /> Set limits with Claude
+      </Link>
     </>
   )
 }

@@ -2,7 +2,7 @@ import type { Transaction } from '@/domain/types'
 import { db } from './db'
 import { balances, splitBalances, totals } from '@/domain/ledger'
 import { loanStatus } from '@/domain/loans'
-import { addDebtPayment, addLoan, addLoanPayment, addTransaction, closeLoan, deleteAccount, deleteDebt, deleteLoan, deleteRecurring, deleteTempBudget, deleteTransaction, linkDebtPayments, payCard, runRecurring, saveAccount, saveDebt, saveGoal, saveRecurring, saveTempBudget, unlinkDebtPayment, updateLoan, updateTransaction } from './repo'
+import { addDebtPayment, addLoan, applySort, undoSort, addLoanPayment, addTransaction, closeLoan, deleteAccount, deleteDebt, deleteLoan, deleteRecurring, deleteTempBudget, deleteTransaction, linkDebtPayments, payCard, runRecurring, saveAccount, saveDebt, saveGoal, saveRecurring, saveTempBudget, unlinkDebtPayment, updateLoan, updateTransaction } from './repo'
 import { getSettings, setSetting } from './settings'
 
 const tx = (p: Partial<Transaction> & Pick<Transaction, 'id' | 'type' | 'accountId'>): Transaction => ({
@@ -410,5 +410,64 @@ describe('credit cards', () => {
     const { bank, visa } = await cards()
     await deleteAccount(bank, { kind: 'delete' })
     expect((await db.accounts.get(visa))?.card).toEqual({ closingDay: 15, dueDay: 5, creditLimit: 200_000 })
+  })
+})
+
+describe('applySort and undoSort', () => {
+  const category = (id: string, name: string, kind: 'expense' | 'income' = 'expense') => ({ id, name, kind, icon: 'circle-ellipsis', archived: false, createdAt: 0 })
+  async function seed() {
+    await db.delete()
+    await db.open()
+    await db.categories.clear()
+    await db.categories.bulkAdd([category('other', 'Other Expense'), category('subs', 'Subscriptions'), category('salary', 'Salary', 'income')])
+    await db.transactions.bulkAdd([
+      tx({ id: 'u1', type: 'expense', accountId: 'a', categoryId: 'other' }),
+      tx({ id: 'u2', type: 'expense', accountId: 'a', categoryId: 'other' }),
+      tx({ id: 'n1', type: 'expense', accountId: 'a', categoryId: 'other' }),
+      tx({ id: 'keep', type: 'expense', accountId: 'a', categoryId: 'other' }),
+      tx({ id: 'in', type: 'income', accountId: 'a', categoryId: 'salary' }),
+    ])
+  }
+  const rides = { key: 'new:1', name: 'Rides', kind: 'expense' as const, icon: 'car' }
+  const batch = {
+    newCategories: [rides, { key: 'new:2', name: 'Unused', kind: 'expense' as const, icon: 'bus' }],
+    moves: [
+      { txIds: ['u1', 'u2'], target: 'new:1' },
+      { txIds: ['n1', 'in'], target: 'subs' },
+    ],
+  }
+  const categoryOf = async (id: string) => (await db.transactions.get(id))?.categoryId
+
+  it('creates the used categories and moves the movements in one step', async () => {
+    await seed()
+    expect(await applySort(batch)).toBe(3)
+    const made = (await db.categories.toArray()).filter((c) => !['other', 'subs', 'salary'].includes(c.id))
+    expect(made.map((c) => c.name)).toEqual(['Rides'])
+    expect(await categoryOf('u1')).toBe(made[0]!.id)
+    expect(await categoryOf('u2')).toBe(made[0]!.id)
+    expect(await categoryOf('n1')).toBe('subs')
+    expect(await categoryOf('keep')).toBe('other')
+    // An income movement never lands in an expense category.
+    expect(await categoryOf('in')).toBe('salary')
+  })
+
+  it('undoes the batch and removes the categories it created', async () => {
+    await seed()
+    await applySort(batch)
+    expect(await undoSort()).toBe(3)
+    expect(await Promise.all(['u1', 'u2', 'n1'].map(categoryOf))).toEqual(['other', 'other', 'other'])
+    expect((await db.categories.toArray()).map((c) => c.name).sort()).toEqual(['Other Expense', 'Salary', 'Subscriptions'])
+    expect(await undoSort()).toBe(0)
+  })
+
+  it('leaves a movement edited after applying where the user put it', async () => {
+    await seed()
+    await applySort(batch)
+    const ridesId = (await categoryOf('u2'))!
+    await db.transactions.update('u1', { categoryId: 'subs' })
+    expect(await undoSort()).toBe(2)
+    expect(await categoryOf('u1')).toBe('subs')
+    expect(await categoryOf('u2')).toBe('other')
+    expect(await db.categories.get(ridesId)).toBeUndefined()
   })
 })

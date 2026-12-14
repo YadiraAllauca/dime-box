@@ -15,6 +15,7 @@ import { RecurringPage } from '@/features/recurring/RecurringPage'
 import { ReportsPage } from '@/features/reports/ReportsPage'
 import { ImportCsvPage } from '@/features/import/ImportCsvPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
+import { SortPage } from '@/features/sort/SortPage'
 import { AccountDetailPage } from '@/features/accounts/AccountDetailPage'
 import { BudgetDetailPage } from '@/features/budgets/BudgetDetailPage'
 import { TempBudgetDetailPage } from '@/features/budgets/TempBudgetDetailPage'
@@ -41,6 +42,7 @@ export const router = createBrowserRouter([
       { path: 'budgets/:id', element: <BudgetDetailPage /> },
       { path: 'budgets/temp/:id', element: <TempBudgetDetailPage /> },
       { path: 'categories', element: <CategoriesPage /> },
+      { path: 'sort', element: <SortPage /> },
       { path: 'capture', element: <CapturePage /> },
       { path: 'capture/share', element: <ShareTargetPage /> },
       { path: 'voice', element: <VoicePage /> },

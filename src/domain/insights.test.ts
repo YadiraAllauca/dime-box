@@ -1,4 +1,4 @@
-import { goalForecast, monthlyPicture } from './insights'
+import { categoryHistory, goalForecast, monthlyPicture } from './insights'
 
 const at = (m: number, d = 10) => new Date(2026, m, d, 12).getTime()
 const now = new Date(2026, 11, 4).getTime() // December: Sep, Oct, Nov are the full months
@@ -24,6 +24,29 @@ describe('monthlyPicture', () => {
     const p = monthlyPicture([i(300_000, at(10, 1)), e(100_000, at(10, 2))], now)
     expect(p).toMatchObject({ months: 1, income: 300_000, spending: 100_000, left: 200_000 })
     expect(monthlyPicture([e(100, at(11))], now).months).toBe(0)
+  })
+})
+
+describe('categoryHistory', () => {
+  it('gives each month, the purchases and the scheduled part of the averaged months', () => {
+    const txs = [
+      i(200_000, at(8)),
+      e(3_000, at(8, 3), 'fuel'), e(4_000, at(8, 20), 'fuel'),
+      e(5_000, at(9), 'fuel'),
+      e(3_500, at(10, 2), 'fuel'), e(4_500, at(10, 28), 'fuel'),
+      { ...e(60_000, at(8, 1), 'rent'), recurringId: 'r' }, { ...e(60_000, at(9, 1), 'rent'), recurringId: 'r' }, { ...e(60_000, at(10, 1), 'rent'), recurringId: 'r' },
+      e(9_999, at(11), 'fuel'), // current month: left out
+      { type: 'transfer' as const, amount: 1, date: at(9) },
+    ]
+    const h = categoryHistory(txs, monthlyPicture(txs, now))
+    expect(h.get('fuel')).toEqual({ monthly: [7_000, 5_000, 8_000], purchases: 5, typical: 4_000, biggest: 5_000, scheduled: 0 })
+    expect(h.get('rent')).toMatchObject({ monthly: [60_000, 60_000, 60_000], purchases: 3, scheduled: 60_000 })
+    expect(h.has('salary')).toBe(false)
+  })
+
+  it('is empty without a full month', () => {
+    const txs = [e(100, at(11))]
+    expect(categoryHistory(txs, monthlyPicture(txs, now)).size).toBe(0)
   })
 })
 
