@@ -1,7 +1,7 @@
 import { format } from 'date-fns'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Trash2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import { db } from '@/db/db'
 import { useAccounts } from '@/db/hooks'
@@ -68,23 +68,37 @@ function EditorBody({ id, existing, initialType }: { id: string | undefined; exi
       .sort((a, b) => a.startDate - b.startDate)
   }, [tempBudgets, date, existing?.tempBudgetId, openedAt])
 
+  const draft = useMemo(() => ({
+    type,
+    amount,
+    accountId: account,
+    date: new Date(date).getTime(),
+    toAccountId: type === 'transfer' ? toAccountId : undefined,
+    categoryId: type === 'transfer' ? undefined : categoryId,
+    tempBudgetId: type === 'expense' ? tempBudgetId : undefined,
+    payee: (type !== 'transfer' && payee.trim()) || undefined,
+    note: note.trim() || undefined,
+  }), [type, amount, account, date, toAccountId, categoryId, tempBudgetId, payee, note])
+  const draftKey = JSON.stringify(draft)
+  const savedKey = useRef(draftKey)
+  const complete = amount > 0 && !!account && (type === 'transfer' ? !!toAccountId : !!categoryId)
+
+  // An existing transaction saves itself on every complete change; the amount waits for the keypad to close.
+  useEffect(() => {
+    if (!id || step === 'amount' || !complete || draftKey === savedKey.current) return
+    savedKey.current = draftKey
+    updateTransaction(id, draft).then(
+      () => setError(undefined),
+      (e) => setError(e instanceof Error ? e.message : String(e)),
+    )
+  }, [id, step, complete, draft, draftKey])
+
   async function save() {
     setError(undefined)
     if (!account) return setError('Create an account first.')
     if (type !== 'transfer' && !categoryId) return setError('Pick a category.')
-    const data = {
-      type,
-      amount,
-      accountId: account,
-      date: new Date(date).getTime(),
-      ...(type === 'transfer' ? { toAccountId } : { categoryId }),
-      tempBudgetId: type === 'expense' ? tempBudgetId : undefined,
-      ...(payee.trim() ? { payee: payee.trim() } : {}),
-      ...(note.trim() ? { note: note.trim() } : {}),
-    }
     try {
-      if (id) await updateTransaction(id, { ...data, source: existing?.source ?? 'manual' })
-      else await addTransaction({ ...data, source: 'manual' })
+      await addTransaction({ ...draft, accountId: account, source: 'manual' })
       goBack()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -182,9 +196,11 @@ function EditorBody({ id, existing, initialType }: { id: string | undefined; exi
           )}
 
           {error && <p role="alert" className="text-sm font-medium text-loss">{error}</p>}
-          <Button variant={type === 'income' ? 'gain' : 'accent'} className="w-full" onClick={save} disabled={amount <= 0}>
-            {id ? 'Save changes' : `Save ${typeLabel}`}
-          </Button>
+          {!id && (
+            <Button variant={type === 'income' ? 'gain' : 'accent'} className="w-full" onClick={save} disabled={amount <= 0}>
+              Save {typeLabel}
+            </Button>
+          )}
         </div>
       )}
     </Screen>
