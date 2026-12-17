@@ -6,6 +6,7 @@ import {
   startOfMonth,
   startOfYear,
 } from 'date-fns'
+import { canBeNegative } from './accounts'
 import type { Account, Budget, Minor, Transaction, TransactionType } from './types'
 
 export interface Period {
@@ -25,8 +26,11 @@ export function inPeriod(t: Pick<Transaction, 'date'>, p: Period): boolean {
   return t.date >= p.start && t.date <= p.end
 }
 
+/** The part of a transaction that moves a balance. */
+export type Movement = Pick<Transaction, 'type' | 'amount' | 'accountId' | 'toAccountId'>
+
 /** Signed effect of a transaction on one account. */
-export function effectOn(accountId: string, t: Transaction): Minor {
+export function effectOn(accountId: string, t: Movement): Minor {
   if (t.type === 'income') return t.accountId === accountId ? t.amount : 0
   if (t.type === 'expense') return t.accountId === accountId ? -t.amount : 0
   // transfer
@@ -40,6 +44,27 @@ export function accountBalance(account: Account, txs: readonly Transaction[]): M
   return txs.reduce((sum, t) => sum + effectOn(account.id, t), account.initialBalance)
 }
 
+/**
+ * Balance of `account` once `draft` is saved. `replacingId` is the stored transaction the draft
+ * replaces (an edit), so it is not counted twice.
+ */
+export function balanceAfter(account: Account, txs: readonly Transaction[], draft: Movement, replacingId?: string): Minor {
+  const kept = replacingId ? txs.filter((t) => t.id !== replacingId) : txs
+  return accountBalance(account, kept) + effectOn(account.id, draft)
+}
+
+/**
+ * The balance `draft` would leave on the account its money leaves, when that is below zero and the
+ * account can't be negative (cash, bank, savings, wallet). Undefined when there is nothing to warn about.
+ */
+export function overdrawAfter(accounts: readonly Account[], txs: readonly Transaction[], draft: Movement, replacingId?: string): { account: Account; balance: Minor } | undefined {
+  if (draft.type === 'income' || draft.amount <= 0) return undefined
+  const account = accounts.find((a) => a.id === draft.accountId)
+  if (!account || canBeNegative(account.kind)) return undefined
+  const balance = balanceAfter(account, txs, draft, replacingId)
+  return balance < 0 ? { account, balance } : undefined
+}
+
 export function balances(accounts: readonly Account[], txs: readonly Transaction[]): Map<string, Minor> {
   const map = new Map<string, Minor>(accounts.map((a) => [a.id, a.initialBalance]))
   for (const t of txs) {
@@ -48,6 +73,27 @@ export function balances(accounts: readonly Account[], txs: readonly Transaction
     }
   }
   return map
+}
+
+/**
+ * Total of the given accounts' balances at each moment in `ends` (epoch ms, ascending): what the
+ * user had once every transaction up to that moment is counted. Starting balances count from the
+ * beginning.
+ */
+export function balanceHistory(accounts: readonly Pick<Account, 'id' | 'initialBalance'>[], txs: readonly Transaction[], ends: readonly number[]): Minor[] {
+  const ids = new Set(accounts.map((a) => a.id))
+  const sorted = [...txs].sort((a, b) => a.date - b.date)
+  let sum = accounts.reduce((s, a) => s + a.initialBalance, 0)
+  let i = 0
+  return ends.map((end) => {
+    for (; i < sorted.length && sorted[i]!.date <= end; i++) {
+      const t = sorted[i]!
+      for (const id of [t.accountId, t.toAccountId]) {
+        if (id && ids.has(id)) sum += effectOn(id, t)
+      }
+    }
+    return sum
+  })
 }
 
 /**

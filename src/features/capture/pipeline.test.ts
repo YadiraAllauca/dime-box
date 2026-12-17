@@ -1,5 +1,6 @@
 import { db } from '@/db/db'
 import { setSetting } from '@/db/settings'
+import { accountBalance } from '@/domain/ledger'
 import type { CaptureSuggestion } from '@/domain/types'
 import { classifyCapture, ingest, ingestImage, undoAutoHandled } from './pipeline'
 
@@ -42,6 +43,14 @@ describe('auto-save pipeline', () => {
     await undoAutoHandled(item)
     expect(await db.transactions.count()).toBe(0)
     expect(await db.captures.get(id)).toMatchObject({ status: 'suggested', autoHandled: false })
+  })
+
+  it('saves a captured expense even when it leaves cash below zero', async () => {
+    const { id } = await capture({ amount: 2_200 })
+    const tx = (await db.transactions.get((await db.captures.get(id))!.transactionId!))!
+    const account = (await db.accounts.get(tx.accountId))!
+    expect(account).toMatchObject({ kind: 'cash', initialBalance: 0 })
+    expect(accountBalance(account, await db.transactions.toArray())).toBe(-2_200)
   })
 
   it('leaves unclear captures for review', async () => {

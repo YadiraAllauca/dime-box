@@ -1,4 +1,4 @@
-import { accountBalance, balances, filterTransactions, budgetProgress, incomeUse, monthlySeries, monthPeriod, pendingBudgetAlerts, spentByCategory, splitBalances, totals } from './ledger'
+import { accountBalance, balanceAfter, balanceHistory, balances, overdrawAfter, filterTransactions, budgetProgress, incomeUse, monthlySeries, monthPeriod, pendingBudgetAlerts, spentByCategory, splitBalances, totals } from './ledger'
 import type { Account, Budget, Transaction } from './types'
 
 const acc = (id: string, initial = 0): Account => ({
@@ -168,5 +168,59 @@ describe('incomeUse', () => {
 
   it('has no answer without income', () => {
     expect(incomeUse({ income: 0, expense: 5_000 })).toBeUndefined()
+  })
+})
+
+describe('balance after a draft', () => {
+  const cash: Account = { ...acc('cash', 1_000), kind: 'cash' }
+  const wallet: Account = { ...acc('wallet', 500), kind: 'wallet' }
+  const visa: Account = { ...acc('visa', -45_000), kind: 'card' }
+  const all = [cash, wallet, visa]
+  const spent = tx({ type: 'expense', amount: 500, accountId: 'cash' })
+
+  it('applies the draft to the account', () => {
+    expect(balanceAfter(cash, [], { type: 'expense', amount: 2_200, accountId: 'cash' })).toBe(-1_200)
+    expect(balanceAfter(cash, [], { type: 'income', amount: 2_200, accountId: 'cash' })).toBe(3_200)
+    expect(balanceAfter(cash, [], { type: 'transfer', amount: 300, accountId: 'cash', toAccountId: 'wallet' })).toBe(700)
+    expect(balanceAfter(wallet, [], { type: 'transfer', amount: 300, accountId: 'cash', toAccountId: 'wallet' })).toBe(800)
+  })
+
+  it('leaves out the stored transaction an edit replaces', () => {
+    expect(balanceAfter(cash, [spent], { type: 'expense', amount: 1_200, accountId: 'cash' })).toBe(-700)
+    expect(balanceAfter(cash, [spent], { type: 'expense', amount: 1_200, accountId: 'cash' }, spent.id)).toBe(-200)
+  })
+
+  it('warns about an expense or transfer that overdraws cash or a wallet', () => {
+    expect(overdrawAfter(all, [], { type: 'expense', amount: 2_200, accountId: 'cash' })).toEqual({ account: cash, balance: -1_200 })
+    expect(overdrawAfter(all, [], { type: 'transfer', amount: 800, accountId: 'wallet', toAccountId: 'cash' })).toEqual({ account: wallet, balance: -300 })
+    expect(overdrawAfter(all, [], { type: 'expense', amount: 1_000, accountId: 'cash' })).toBeUndefined()
+  })
+
+  it('stays quiet for cards, income, and an edit that still fits', () => {
+    expect(overdrawAfter(all, [], { type: 'expense', amount: 2_000, accountId: 'visa' })).toBeUndefined()
+    expect(overdrawAfter(all, [], { type: 'income', amount: 2_000, accountId: 'cash' })).toBeUndefined()
+    expect(overdrawAfter(all, [], { type: 'expense', amount: 0, accountId: 'cash' })).toBeUndefined()
+    // Cash has 500 left after `spent`. Changing it to 900 leaves 100; counted twice it would be -400.
+    expect(overdrawAfter(all, [spent], { type: 'expense', amount: 900, accountId: 'cash' }, spent.id)).toBeUndefined()
+    expect(overdrawAfter(all, [spent], { type: 'expense', amount: 900, accountId: 'cash' })?.balance).toBe(-400)
+    expect(overdrawAfter(all, [], { type: 'expense', amount: 2_200, accountId: 'gone' })).toBeUndefined()
+  })
+})
+
+describe('balanceHistory', () => {
+  const at = (m: number, d: number) => new Date(2026, m, d).getTime()
+  const history = [
+    tx({ type: 'income', amount: 50_000, accountId: 'a', date: at(0, 10) }),
+    tx({ type: 'expense', amount: 20_000, accountId: 'a', date: at(1, 5) }),
+    tx({ type: 'transfer', amount: 10_000, accountId: 'a', toAccountId: 'b', date: at(1, 20) }),
+    tx({ type: 'transfer', amount: 5_000, accountId: 'a', toAccountId: 'gone', date: at(2, 2) }),
+  ]
+
+  it('adds up every account at each moment, starting from the initial balances', () => {
+    expect(balanceHistory([acc('a', 1_000), acc('b', 2_000)], history, [at(0, 1), at(0, 31), at(1, 28), at(2, 31)])).toEqual([3_000, 53_000, 33_000, 28_000])
+  })
+
+  it('does not depend on the order of the transactions', () => {
+    expect(balanceHistory([acc('a')], [...history].reverse(), [at(0, 31), at(1, 10)])).toEqual([50_000, 30_000])
   })
 })

@@ -4,9 +4,10 @@ import { Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import { db } from '@/db/db'
-import { useAccounts } from '@/db/hooks'
+import { useAccounts, useTransactions } from '@/db/hooks'
 import { addTransaction, deleteTransaction, unlinkDebtPayment, updateTransaction } from '@/db/repo'
 import { useSettings } from '@/db/settings'
+import { overdrawAfter } from '@/domain/ledger'
 import { formatMoney } from '@/domain/money'
 import { canAssign, formatRange } from '@/domain/tempBudgets'
 import type { Transaction, TransactionType } from '@/domain/types'
@@ -14,6 +15,7 @@ import { DateField } from '@/ui/DateField'
 import { Keypad } from '@/ui/Keypad'
 import { CategoryPicker } from './CategoryPicker'
 import { BigAmount, Button, Field, IconButton, inputClass, Screen, Segmented } from '@/ui/primitives'
+import { FormSummary } from '@/ui/form'
 import { useGoBack } from '@/ui/useGoBack'
 import { oldestAccount } from '@/domain/accounts'
 
@@ -42,6 +44,7 @@ function EditorBody({ id, existing, initialType }: { id: string | undefined; exi
   const goBack = useGoBack()
   const { baseCurrency } = useSettings()
   const accounts = useAccounts()
+  const txs = useTransactions()
 
   const [type, setType] = useState<TransactionType>(existing?.type ?? initialType)
   const [amount, setAmount] = useState(existing?.amount ?? 0)
@@ -81,6 +84,11 @@ function EditorBody({ id, existing, initialType }: { id: string | undefined; exi
   }), [type, amount, account, date, toAccountId, categoryId, tempBudgetId, payee, note])
   const draftKey = JSON.stringify(draft)
   const savedKey = useRef(draftKey)
+  // Cash, a bank or a wallet can't really go below zero: say so, and save anyway.
+  const overdraw = useMemo(
+    () => (account ? overdrawAfter(accounts, txs, { type, amount, accountId: account, toAccountId: draft.toAccountId }, id) : undefined),
+    [accounts, txs, type, amount, account, draft.toAccountId, id],
+  )
   const complete = amount > 0 && !!account && (type === 'transfer' ? !!toAccountId : !!categoryId)
 
   // An existing transaction saves itself on every complete change; the amount waits for the keypad to close.
@@ -195,10 +203,17 @@ function EditorBody({ id, existing, initialType }: { id: string | undefined; exi
             </div>
           )}
 
+          {overdraw && (
+            <output className="block">
+              <FormSummary tone="loss">
+                {overdraw.account.name} {id ? 'is now at' : 'would go to'} {formatMoney(overdraw.balance, overdraw.account.currency)}. An income or a transfer in may be missing.
+              </FormSummary>
+            </output>
+          )}
           {error && <p role="alert" className="text-sm font-medium text-loss">{error}</p>}
           {!id && (
             <Button variant={type === 'income' ? 'gain' : 'accent'} className="w-full" onClick={save} disabled={amount <= 0}>
-              Save {typeLabel}
+              {overdraw ? 'Save anyway' : `Save ${typeLabel}`}
             </Button>
           )}
         </div>

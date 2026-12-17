@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Overdraw warning
-When the user enters an expense or a transfer by hand, in the transaction editor or the quick-add sheet, and it would leave the account the money leaves below zero, the system SHALL show a warning with the resulting balance, and the save action SHALL read "Save anyway". The warning SHALL apply to cash, bank, savings and wallet accounts only. The system SHALL NOT block the save. When an existing transaction is edited, the resulting balance SHALL leave out the transaction's stored values. Transactions created without a manual form (capture, e-mail, voice, recurring, CSV import) SHALL be saved with no warning.
+When the user enters an expense or a transfer by hand in the transaction editor, and it would leave the account the money leaves below zero, the system SHALL show a warning with the resulting balance, and the save action SHALL read "Save anyway". The warning SHALL apply to cash, bank, savings and wallet accounts only. The system SHALL NOT block the save. When an existing transaction is edited, the resulting balance SHALL leave out the transaction's stored values. Transactions created without a manual form (capture, e-mail, voice, recurring, CSV import) SHALL be saved with no warning.
 
 #### Scenario: Expense above the cash balance
 - **WHEN** "Cash" has 1000 and the user enters an expense of 2200 on it

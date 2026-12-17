@@ -2,6 +2,7 @@ import { ChevronRight, Plus } from 'lucide-react'
 import { Link } from 'react-router'
 import { useBalances } from '@/db/hooks'
 import { useSettings } from '@/db/settings'
+import { needsBalanceCheck } from '@/domain/accounts'
 import type { Account } from '@/domain/types'
 import { formatMoney } from '@/domain/money'
 import { BigAmount, Empty, IconTile, Screen } from '@/ui/primitives'
@@ -115,19 +116,24 @@ function AccountGroup({ title, subtotal, accounts, byAccount }: { title: string;
 function AccountList({ accounts, byAccount }: { accounts: Account[]; byAccount: Map<string, number> }) {
   return (
     <div className="mt-2 rounded-card bg-surface px-4">
-      {accounts.map((a) => (
-        <Link key={a.id} to={`/accounts/${a.id}`} className="flex items-center gap-4 border-b border-line py-4 last:border-b-0">
-          <IconTile icon={ACCOUNT_KINDS.find((k) => k.value === a.kind)?.icon} tone="gain" />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[17px] font-medium">{a.name}</span>
-            <span className="block text-sm text-muted">
-              {ACCOUNT_KINDS.find((k) => k.value === a.kind)?.label}
-              {a.mask ? ` •••• ${a.mask}` : ''}
+      {accounts.map((a) => {
+        const balance = byAccount.get(a.id) ?? 0
+        const check = needsBalanceCheck(a, balance)
+        return (
+          <Link key={a.id} to={`/accounts/${a.id}`} className="flex items-center gap-4 border-b border-line py-4 last:border-b-0">
+            <IconTile icon={ACCOUNT_KINDS.find((k) => k.value === a.kind)?.icon} tone="gain" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[17px] font-medium">{a.name}</span>
+              <span className="block text-sm text-muted">
+                {ACCOUNT_KINDS.find((k) => k.value === a.kind)?.label}
+                {a.mask ? ` •••• ${a.mask}` : ''}
+              </span>
+              {check && <span className="mt-1 inline-block rounded-full bg-loss/10 px-2.5 py-0.5 text-xs font-semibold text-loss">Check balance</span>}
             </span>
-          </span>
-          <span className="font-bold tabular-nums">{formatMoney(byAccount.get(a.id) ?? 0, a.currency)}</span>
-        </Link>
-      ))}
+            <span className={`font-bold tabular-nums ${check ? 'text-loss' : ''}`}>{formatMoney(balance, a.currency)}</span>
+          </Link>
+        )
+      })}
     </div>
   )
 }

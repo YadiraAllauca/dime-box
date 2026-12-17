@@ -4,7 +4,7 @@ Cash, a wallet like De Una, a savings account or a bank account can't hold less 
 
 ## What Changes
 
-- The transaction editor and the quick-add sheet show a warning when a manual expense or transfer would leave a cash, wallet, savings or bank account below zero. The save button reads "Save anyway". Nothing is blocked.
+- The transaction editor (where the quick-add sheet's "Type it" leads) shows a warning when a manual expense or transfer would leave a cash, wallet, savings or bank account below zero. The save button reads "Save anyway". Nothing is blocked.
 - Automatic flows (capture inbox, e-mail capture, voice, recurring, CSV import) save as they do today, with no warning and no block.
 - An account of those kinds with a negative balance is marked "Check balance" in the accounts list and in its detail, with a "Set balance" action that takes the real balance and corrects the account.
 - The account form rejects a negative starting balance for cash, wallet, savings and bank accounts. Card and "other" accounts keep allowing it.
@@ -25,7 +25,7 @@ _None._
 ## Impact
 
 - `src/domain/accounts.ts`: `canBeNegative`, `needsBalanceCheck`, `startingBalanceFor` with tests.
-- `src/domain/ledger.ts`: `balanceAfter` with tests.
-- `src/features/transactions/TransactionEditor.tsx`, `src/features/home/QuickAddSheet.tsx`: the warning.
+- `src/domain/ledger.ts`: `balanceAfter`, `overdrawAfter` with tests.
+- `src/features/transactions/TransactionEditor.tsx`: the warning.
 - `src/features/accounts/AccountForm.tsx`, `AccountsPage.tsx`, `AccountDetailPage.tsx`: the starting balance rule, the "Check balance" mark and "Set balance".
 - No Dexie schema change, no backup format change.

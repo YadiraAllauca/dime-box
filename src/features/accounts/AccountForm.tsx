@@ -5,6 +5,7 @@ import { useAccounts } from '@/db/hooks'
 import { db } from '@/db/db'
 import { deleteAccount, saveAccount } from '@/db/repo'
 import { useSettings } from '@/db/settings'
+import { canBeNegative } from '@/domain/accounts'
 import { amountInput, parseAmount } from '@/domain/money'
 import type { Account, AccountKind } from '@/domain/types'
 import { Button, Field, inputClass, Screen } from '@/ui/primitives'
@@ -42,6 +43,7 @@ function AccountFormBody({ id, existing }: { id: string | undefined; existing: A
     const initialBalance = initial.trim() ? parseAmount(initial) : 0
     if (!name.trim()) return setError('Give the account a name.')
     if (initialBalance === null) return setError('Starting balance is not a number.')
+    if (initialBalance < 0 && !canBeNegative(kind)) return setError("This kind of account can't start below zero.")
     const creditLimit = limit.trim() ? parseAmount(limit) : undefined
     if (kind === 'card' && creditLimit === null) return setError('Credit limit is not a number.')
     try {
