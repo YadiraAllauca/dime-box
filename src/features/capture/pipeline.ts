@@ -27,6 +27,14 @@ export async function ingest(input: IncomingCapture): Promise<string> {
   return id
 }
 
+/** A capture followed by everything split from it (voice sentence, screenshot), in order. */
+export async function captureGroup(id: string): Promise<CaptureItem[]> {
+  const first = await db.captures.get(id)
+  if (!first) return []
+  const same = await db.captures.where('receivedAt').equals(first.receivedAt).toArray()
+  return [first, ...same.filter((c) => c.groupId === id).sort((a, b) => (a.groupIndex ?? 0) - (b.groupIndex ?? 0))]
+}
+
 /** Validate and store a capture without classifying it, for callers that store more in the same database transaction. */
 export async function storeCapture(input: IncomingCapture): Promise<string> {
   const parsed = IncomingCaptureSchema.parse(input)

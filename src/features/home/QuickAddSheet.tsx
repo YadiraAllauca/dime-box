@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { useScreenshotPicker } from '@/features/screenshot/useScreenshotPicker'
 
 /** Bottom sheet opened by the Add button in the tab bar: type it, or let Claude read a photo, screenshot or voice. */
-export function QuickAddSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function QuickAddSheet({ open, onClose, onVoice }: { open: boolean; onClose: () => void; onVoice: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const shot = useScreenshotPicker()
 
@@ -44,7 +44,7 @@ export function QuickAddSheet({ open, onClose }: { open: boolean; onClose: () =>
             title="Screenshot"
             detail="A notification or bank app"
           />
-          <Option as="link" to="/voice" icon={<Mic className="size-6" />} title="Voice" detail="Say it, even several" />
+          <Option as="button" onClick={onVoice} icon={<Mic className="size-6" />} title="Voice" detail="Say it, even several" />
         </div>
         {shot.error && <p role="alert" className="mt-3 text-sm font-medium text-loss">{shot.error}</p>}
       </div>

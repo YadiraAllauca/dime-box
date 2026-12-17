@@ -1,3 +1,4 @@
+import { clsx } from 'clsx'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Loader2 } from 'lucide-react'
 import { Link } from 'react-router'
@@ -6,23 +7,19 @@ import { useAccountMap, useCategoryMap } from '@/db/hooks'
 import { useSettings } from '@/db/settings'
 import { formatMoney } from '@/domain/money'
 import { AccountPrompt } from './AccountPrompt'
-import { undoAutoHandled } from './pipeline'
+import { captureGroup, undoAutoHandled } from './pipeline'
 import { useClassifying } from './useClassifying'
 
 /**
  * Live result of one capture and everything split from it (voice sentence,
  * screenshot): saved transactions with Edit / Undo, and what needs review.
+ * `compact` drops the top spacing, for use inside a floating card.
  */
-export function CaptureOutcome({ id, working = 'Reading what you said' }: { id: string; working?: string }) {
+export function CaptureOutcome({ id, working = 'Reading what you said', compact = false }: { id: string; working?: string; compact?: boolean }) {
   const settings = useSettings()
   const hasKey = Boolean(settings.anthropicApiKey)
   const currency = settings.baseCurrency
-  const group = useLiveQuery(async () => {
-    const first = await db.captures.get(id)
-    if (!first) return []
-    const same = await db.captures.where('receivedAt').equals(first.receivedAt).toArray()
-    return [first, ...same.filter((c) => c.groupId === id).sort((a, b) => (a.groupIndex ?? 0) - (b.groupIndex ?? 0))]
-  }, [id])
+  const group = useLiveQuery(() => captureGroup(id), [id])
   const txIds = (group ?? []).map((c) => c.transactionId).filter((t): t is string => Boolean(t))
   const txs = useLiveQuery(() => db.transactions.bulkGet(txIds), [txIds.join()])
   const categories = useCategoryMap()
@@ -30,9 +27,9 @@ export function CaptureOutcome({ id, working = 'Reading what you said' }: { id: 
   const accounts = useAccountMap()
   if (!group?.length) return null
 
-  const box = 'mt-6 rounded-card p-5'
+  const box = clsx(!compact && 'mt-6', 'rounded-card p-5')
   if (analyzing || (group[0]!.status === 'pending' && hasKey && settings.aiAutoClassify)) {
-    return <Analyzing detail={working} />
+    return <Analyzing detail={working} compact={compact} />
   }
 
   const saved = group.filter((c) => c.status === 'accepted' && c.transactionId)
@@ -41,7 +38,7 @@ export function CaptureOutcome({ id, working = 'Reading what you said' }: { id: 
   const nothing = group.every((c) => c.status === 'dismissed')
 
   return (
-    <div className="mt-6 space-y-3">
+    <div className={clsx(!compact && 'mt-6', 'space-y-3')}>
       {needAccount.length > 0 && <AccountPrompt items={needAccount} />}
       {saved.length > 0 && (
         <div className={`${box} bg-gain-soft`}>
@@ -96,9 +93,9 @@ export function CaptureOutcome({ id, working = 'Reading what you said' }: { id: 
 }
 
 /** Prominent progress card shown until Claude's answer arrives. */
-export function Analyzing({ detail }: { detail: string }) {
+export function Analyzing({ detail, compact = false }: { detail: string; compact?: boolean }) {
   return (
-    <output className="mt-6 flex items-center gap-4 rounded-card bg-surface p-5">
+    <output className={clsx(!compact && 'mt-6', 'flex items-center gap-4 rounded-card bg-surface p-5')}>
       <span className="grid size-12 shrink-0 place-items-center rounded-full bg-gain-soft">
         <Loader2 className="size-6 animate-spin" />
       </span>

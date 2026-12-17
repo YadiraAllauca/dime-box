@@ -11,6 +11,7 @@ import { syncEmails } from '@/features/capture/email'
 import { drainNotifications, onNotificationCaptured } from '@/features/capture/native'
 import { useBudgetProgress } from '@/features/budgets/useBudgetProgress'
 import { QuickAddSheet } from '@/features/home/QuickAddSheet'
+import { VoiceOrb } from '@/features/voice/VoiceOrb'
 import { UpdatePrompt } from './UpdatePrompt'
 
 const TABS = [
@@ -21,7 +22,7 @@ const TABS = [
 ]
 
 /** Focused flows hide the tab bar so their primary button is never covered. */
-const FOCUSED = [/^\/new$/, /^\/transactions\/[^/]+$/, /^\/accounts\/(new|[^/]+\/edit)$/, /^\/voice$/, /^\/screenshot(\/[^/]+)?$/, /^\/photo$/]
+const FOCUSED = [/^\/new$/, /^\/transactions\/[^/]+$/, /^\/accounts\/(new|[^/]+\/edit)$/, /^\/screenshot(\/[^/]+)?$/, /^\/photo$/]
 
 export function Layout() {
   const { pathname } = useLocation()
@@ -29,6 +30,9 @@ export function Layout() {
   const { alerts, dismiss } = useBudgetAlerts()
   // The quick add sheet belongs to the page it was opened on: picking an option navigates away and closes it.
   const [addingAt, setAddingAt] = useState<string>()
+  // Voice entry floats over the page it was started on, and closes when that page is left (Edit, Open inbox).
+  // The "Voice entry" app shortcut launches the app at /voice, which redirects to Home: start there with the mic open.
+  const [voiceAt, setVoiceAt] = useState<string | undefined>(() => (pathname === '/voice' ? '/' : undefined))
   // No backend: recurring transactions are created when the app is opened or comes back to the front.
   useEffect(() => {
     const run = () => {
@@ -123,7 +127,15 @@ export function Layout() {
           </ul>
         </nav>
       )}
-      <QuickAddSheet open={addingAt === pathname} onClose={() => setAddingAt(undefined)} />
+      <QuickAddSheet
+        open={addingAt === pathname}
+        onClose={() => setAddingAt(undefined)}
+        onVoice={() => {
+          setAddingAt(undefined)
+          setVoiceAt(pathname)
+        }}
+      />
+      {voiceAt === pathname && <VoiceOrb onClose={() => setVoiceAt(undefined)} />}
       <UpdatePrompt />
     </div>
   )

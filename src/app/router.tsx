@@ -6,7 +6,6 @@ import { CapturePage, ShareTargetPage } from '@/features/capture/CapturePage'
 import { EmailCapturePage } from '@/features/capture/EmailCapturePage'
 import { PhotoPage } from '@/features/screenshot/PhotoPage'
 import { ScreenshotPage } from '@/features/screenshot/ScreenshotPage'
-import { VoicePage } from '@/features/voice/VoicePage'
 import { CategoriesPage } from '@/features/categories/CategoriesPage'
 import { HomePage } from '@/features/home/HomePage'
 import { LoanDetailPage } from '@/features/loans/LoanDetailPage'
@@ -45,7 +44,8 @@ export const router = createBrowserRouter([
       { path: 'sort', element: <SortPage /> },
       { path: 'capture', element: <CapturePage /> },
       { path: 'capture/share', element: <ShareTargetPage /> },
-      { path: 'voice', element: <VoicePage /> },
+      // App shortcut: Layout opens the voice orb over Home when the app starts here.
+      { path: 'voice', element: <Navigate to="/" replace /> },
       { path: 'photo', element: <PhotoPage /> },
       { path: 'screenshot', element: <ScreenshotPage /> },
       { path: 'screenshot/:id', element: <ScreenshotPage /> },
