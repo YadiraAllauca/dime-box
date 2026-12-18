@@ -21,7 +21,7 @@ const dateFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'sho
 
 
 /** New loan, or the terms of an existing one (its amount, account and date can't change). */
-export function LoanForm({ loan, currency, onDone }: { loan?: Loan; currency: string; onDone: () => void }) {
+export function LoanForm({ loan, currency, onDone, onRemove }: { loan?: Loan; currency: string; onDone: () => void; onRemove?: () => void }) {
   const accounts = useAccounts()
   const [person, setPerson] = useState(loan?.person ?? '')
   const [amount, setAmount] = useState(amountInput(loan?.principal))
@@ -127,12 +127,16 @@ export function LoanForm({ loan, currency, onDone }: { loan?: Loan; currency: st
             <Field label="Interest (%)">
               <input className={inputClass} inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="5" />
             </Field>
-            <Field label="Per">
-              <select className={inputClass} value={per} onChange={(e) => setPer(e.target.value as 'month' | 'year')}>
-                <option value="month">Month</option>
-                <option value="year">Year</option>
-              </select>
-            </Field>
+            <fieldset>
+              <legend className="mb-1.5 block text-sm font-medium text-muted">Per</legend>
+              <div className="flex h-13 gap-1 rounded-tile bg-surface p-1">
+                {(['month', 'year'] as const).map((p) => (
+                  <button key={p} type="button" aria-pressed={per === p} onClick={() => setPer(p)} className={per === p ? 'flex-1 rounded-2xl bg-ink text-[15px] font-semibold text-white' : 'flex-1 text-[15px] font-semibold text-muted'}>
+                    {p === 'month' ? 'Month' : 'Year'}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
           </div>
         )}
         {preview && <FormSummary>{preview}</FormSummary>}
@@ -143,7 +147,7 @@ export function LoanForm({ loan, currency, onDone }: { loan?: Loan; currency: st
       </Field>
 
       <FormError message={error} />
-      <FormActions onCancel={onDone} submitLabel={loan ? 'Save' : 'Add loan'} onSubmit={submit} ready={ready} />
+      <FormActions onCancel={onRemove ?? onDone} cancelLabel={onRemove ? 'Delete' : 'Cancel'} submitLabel={loan ? 'Save' : 'Add loan'} onSubmit={submit} ready={ready} />
     </FormCard>
   )
 }

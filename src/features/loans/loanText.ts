@@ -23,3 +23,11 @@ export function termsText(s: LoanStatus): string {
   const { rateBps, ratePer } = s.loan
   return rateBps !== undefined ? `${rateBps / 100}% per ${ratePer ?? 'month'}` : 'Fixed total'
 }
+
+/** The same in a few words, for a chip: "Due 5 Mar · 23 days", "10 days overdue", "No return date", "Repaid". */
+export function dueChip(s: LoanStatus): string {
+  if (s.state === 'repaid') return 'Repaid'
+  if (s.daysLeft === undefined) return 'No return date'
+  if (s.daysLeft < 0) return `${days(-s.daysLeft)} overdue`
+  return s.daysLeft === 0 ? 'Due today' : `Due ${format(s.loan.dueDate!, 'd MMM')} · ${days(s.daysLeft)}`
+}

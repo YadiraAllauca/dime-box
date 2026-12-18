@@ -55,7 +55,7 @@ describe('credit card screens', () => {
 
     const form = (await screen.findByRole('heading', { name: 'Pay Visa' })).parentElement!
     await waitFor(() => expect(within(form).getByLabelText(/You pay/)).toHaveValue('320.00'))
-    expect(within(form).getByLabelText('From')).toHaveValue(bank)
+    await waitFor(() => expect(within(form).getByLabelText('From')).toHaveValue(bank))
     await userEvent.click(within(form).getByRole('button', { name: 'Pay' }))
 
     expect(await screen.findByText('Nothing due')).toBeInTheDocument()
