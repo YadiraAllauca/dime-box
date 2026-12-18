@@ -1,26 +1,65 @@
 import { clsx } from 'clsx'
 import { format } from 'date-fns'
 import { ChevronRight, CreditCard, Eye, EyeOff, Inbox, Search, SlidersHorizontal, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { useMemo, useRef, useState, type TouchEvent } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import { useBalances, useCaptures, useCategoryMap, useTransactions } from '@/db/hooks'
 import { setSetting, useSettings } from '@/db/settings'
 import { cardsDueSoon, dueText } from '@/domain/cards'
 import { payCardPath } from '@/features/accounts/useCardReminders'
 import { filterTransactions, monthPeriod, totals } from '@/domain/ledger'
 import { formatMoney } from '@/domain/money'
+import { clampMonth, monthKey, monthRange, parseMonthKey, stepMonth, swipeStep } from '@/domain/monthNav'
 import { activeFilterCount, applyTxFilter, NO_FILTER } from '@/domain/txFilter'
 import { FilterSheet } from '@/features/transactions/FilterSheet'
 import { TransactionList, TypeChips, type TypeFilter } from '@/features/transactions/TransactionList'
 import { BigAmount, Empty, inputClass } from '@/ui/primitives'
 import { MonthGauges } from './MonthGauges'
+import { MonthSheet } from './MonthSheet'
+
+/** Touches that start this close to a screen edge belong to the system "back" gesture. */
+const EDGE = 24
+/** Places where a sideways drag already means something else. */
+const NO_SWIPE = 'dialog, input, textarea, select, [role="tablist"]'
 
 export function HomePage() {
   const settings = useSettings()
   const { accounts, total, available, savings, lent, hasSavings } = useBalances()
-  const [month] = useState(() => monthPeriod(Date.now()))
-  const monthTxs = useTransactions(month)
+  const [now] = useState(() => Date.now())
   const all = useTransactions()
+  const [params, setParams] = useSearchParams()
+  /** Months that can be shown: from the oldest transaction (the list is newest first) to today. */
+  const range = useMemo(() => monthRange(all.at(-1)?.date, now), [all, now])
+  const monthStart = clampMonth(parseMonthKey(params.get('month')) ?? range.last, range)
+  const month = useMemo(() => monthPeriod(monthStart), [monthStart])
+  const thisMonth = monthStart === range.last
+  /** The month lives in the URL, so "back" from a transaction returns to it. Replaced in place: swiping does not fill the history. */
+  const showMonth = (start: number) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (start === range.last) next.delete('month')
+        else next.set('month', monthKey(start))
+        return next
+      },
+      { replace: true },
+    )
+  const [picking, setPicking] = useState(false)
+  const touch = useRef<{ x: number; y: number; at: number } | undefined>(undefined)
+  const onTouchStart = (e: TouchEvent) => {
+    const t = e.touches[0]
+    const usable = e.touches.length === 1 && t && t.clientX > EDGE && t.clientX < window.innerWidth - EDGE && !(e.target as Element).closest(NO_SWIPE)
+    touch.current = usable ? { x: t.clientX, y: t.clientY, at: e.timeStamp } : undefined
+  }
+  const onTouchEnd = (e: TouchEvent) => {
+    const from = touch.current
+    const t = e.changedTouches[0]
+    touch.current = undefined
+    if (!from || !t) return
+    const dir = swipeStep({ dx: t.clientX - from.x, dy: t.clientY - from.y, ms: e.timeStamp - from.at })
+    if (dir !== 0) showMonth(stepMonth(monthStart, dir, range))
+  }
+  const monthTxs = useTransactions(month)
   const [filter, setFilter] = useState<TypeFilter>('all')
   const [query, setQuery] = useState('')
   /** The list is always there; its search box and type filters appear on demand. */
@@ -38,7 +77,6 @@ export function HomePage() {
   const filterCount = activeFilterCount(filters)
   const categories = useCategoryMap()
   const pending = useCaptures(['pending', 'suggested', 'failed'])
-  const [now] = useState(() => Date.now())
   const matching = useMemo(() => filterTransactions(all, { type: filter, query }, (id) => categories.get(id)?.name), [all, filter, query, categories])
   const shown = useMemo(() => applyTxFilter(matching, filters, now), [matching, filters, now])
   const cardsDue = useMemo(() => cardsDueSoon(accounts, all, now), [accounts, all, now])
@@ -48,9 +86,17 @@ export function HomePage() {
   const initial = (settings.displayName || 'D').slice(0, 1).toUpperCase()
 
   return (
-    <div className="px-5 pt-6 pb-8">
+    <div className="px-5 pt-6 pb-8" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={() => (touch.current = undefined)}>
       <div className="flex items-center gap-2">
-        <span className="mr-auto rounded-full bg-surface px-3.5 py-1.5 text-sm font-semibold">{format(month.start, 'MMMM yyyy')}</span>
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-label={`${format(month.start, 'MMMM yyyy')}, change month`}
+          onClick={() => setPicking(true)}
+          className="mr-auto rounded-full bg-surface px-3.5 py-1.5 text-sm font-semibold"
+        >
+          <span aria-live="polite">{format(month.start, 'MMMM yyyy')}</span>
+        </button>
         <Link to="/capture" aria-label={`Inbox, ${pending.length} to review`} className="relative grid size-10 shrink-0 place-items-center rounded-full bg-surface">
           <Inbox className="size-5" />
           {pending.length > 0 && (
@@ -89,7 +135,7 @@ export function HomePage() {
       </div>
 
       {/* The month summary goes away with the balances: its gauges would give the month away even without amounts. */}
-      {!hidden && <MonthGauges totals={m} currency={currency} month={format(month.start, 'MMMM')} />}
+      {!hidden && <MonthGauges totals={m} currency={currency} month={format(month.start, 'MMMM')} at={monthKey(month.start)} />}
       {lent !== 0 && (
         <Link to="/loans" className="mt-2.5 flex items-center gap-3 rounded-tile bg-surface py-3 pr-3 pl-5">
           <span className="flex-1 text-[15px] text-muted">Lent</span>
@@ -131,7 +177,7 @@ export function HomePage() {
             <div className="min-w-0 flex-1">
               <h2 className="text-xl font-semibold tracking-tight">Transactions</h2>
               <p className="text-sm text-muted">
-                {monthTxs.length === 1 ? '1 this month' : `${monthTxs.length} this month`}, {all.length} in all
+                {monthTxs.length} {thisMonth ? 'this month' : `in ${format(month.start, 'MMMM')}`}, {all.length} in all
               </p>
             </div>
             <button
@@ -176,10 +222,11 @@ export function HomePage() {
             </div>
           )}
           <TransactionList
-            key={`${filter}:${query}:${JSON.stringify(filters)}`}
-            txs={shown}
-            unordered={filters.sort === 'highest' || filters.sort === 'lowest'}
-            empty="Try another search or filter."
+            key={`${searching}:${month.start}:${filter}:${query}:${JSON.stringify(filters)}`}
+            // The month's transactions; with the search open, every transaction, so an old one can be found without knowing its month.
+            txs={searching ? shown : monthTxs}
+            unordered={searching && (filters.sort === 'highest' || filters.sort === 'lowest')}
+            empty={searching ? 'Try another search or filter.' : `No transactions in ${format(month.start, 'MMMM yyyy')}.`}
           />
           <FilterSheet
             open={filtering}
@@ -194,6 +241,16 @@ export function HomePage() {
           />
         </>
       )}
+      <MonthSheet
+        open={picking}
+        onClose={() => setPicking(false)}
+        value={monthStart}
+        range={range}
+        onPick={(start) => {
+          showMonth(start)
+          setPicking(false)
+        }}
+      />
     </div>
   )
 }

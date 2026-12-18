@@ -23,10 +23,15 @@ const SHADES = [1, 0.72, 0.5, 0.34, 0.2] as const
 /** Smallest part of the ring an arc can take and still be seen and tapped. */
 const MIN_ARC = 0.055
 const shade = (i: number) => SHADES[Math.min(i, SHADES.length - 1)]!
+const shareLabel = (value: number, total: number) => {
+  const share = total ? Math.round((value / total) * 100) : 0
+  return share < 1 && value > 0 ? '<1%' : `${share}%`
+}
 
 /**
  * Where the money of one month or year went (or came from): the total, a ring split by
- * category and the full list. A category opens the transactions behind its amount.
+ * category and the full list. Opening a category keeps the ring, with that category in focus,
+ * and lists the transactions behind its amount.
  */
 export function CategoriesTab({
   flow,
@@ -57,32 +62,49 @@ export function CategoriesTab({
   const total = byCategory.reduce((s, [, v]) => s + v, 0)
   const periodLabel = format(cursor, scope === 'month' ? 'MMMM yyyy' : 'yyyy')
   const tone = flow === 'expense' ? 'var(--color-accent-ink)' : 'var(--color-gain)'
-  const arcs = useMemo(
-    () =>
-      donutSlices(byCategory, SHADES.length, MIN_ARC).map((s, i) => {
-        const id = s.id
-        return { key: id ?? 'other', arc: s.arc, color: tone, opacity: id ? shade(i) : shade(SHADES.length), onSelect: id ? () => onOpenCategory(id) : undefined }
-      }),
-    [byCategory, tone, onOpenCategory],
-  )
+  const arcs = useMemo(() => {
+    const slices = donutSlices(byCategory, SHADES.length, MIN_ARC)
+    // A category without an arc of its own is part of the arc that groups the small ones.
+    const focus = categoryId === undefined ? undefined : slices.some((s) => s.id === categoryId) ? categoryId : null
+    return slices.map((s, i) => {
+      const id = s.id
+      const selected = focus !== undefined && id === focus
+      return {
+        key: id ?? 'other',
+        arc: s.arc,
+        color: tone,
+        opacity: id ? shade(i) : shade(SHADES.length),
+        icon: id ? categories.get(id)?.icon : undefined,
+        selected,
+        onSelect: id ? (selected ? onCloseCategory : () => onOpenCategory(id)) : undefined,
+      }
+    })
+  }, [byCategory, tone, categories, categoryId, onOpenCategory, onCloseCategory])
   /** Categories with an arc of their own; the ones after them share the last arc. */
   const named = arcs.filter((a) => a.key !== 'other').length
 
   if (categoryId) {
     const c = categories.get(categoryId)
     const own = txs.filter((t) => t.type === flow && t.categoryId === categoryId && inPeriod(t, period))
+    const value = byCategory.find(([id]) => id === categoryId)?.[1] ?? 0
     return (
       <>
-        <section className="mt-3 flex items-center gap-3 rounded-card bg-surface p-4" aria-label={c?.name ?? 'Category'}>
-          <IconButton label="Back to categories" onClick={onCloseCategory} className="bg-chip">
-            <ChevronLeft className="size-5" />
-          </IconButton>
-          <IconTile icon={c?.icon} fill={categoryFill(c)} />
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-semibold">{c?.name ?? 'Unknown'}</p>
+        <section className="mt-3 rounded-card bg-surface p-5" aria-label={c?.name ?? 'Category'}>
+          <div className="flex items-center justify-between gap-3">
+            <IconButton label="Back to categories" onClick={onCloseCategory} className="bg-chip">
+              <ChevronLeft className="size-5" />
+            </IconButton>
             <p className="text-sm text-muted">{periodLabel}</p>
           </div>
-          <p className="text-lg font-bold tabular-nums">{formatMoney(byCategory.find(([id]) => id === categoryId)?.[1] ?? 0, currency)}</p>
+          <div className="mt-3">
+            <Donut arcs={arcs}>
+              <span className="max-w-full truncate text-sm font-semibold">{c?.name ?? 'Unknown'}</span>
+              <span className="text-[26px] leading-tight font-bold tabular-nums">{formatMoney(value, currency)}</span>
+              <span className="text-xs text-muted">
+                {shareLabel(value, total)} of {flow === 'expense' ? 'expenses' : 'income'}
+              </span>
+            </Donut>
+          </div>
         </section>
         <TransactionList key={`${categoryId}:${period.start}:${flow}`} txs={own} empty={`Nothing in ${periodLabel}.`} />
       </>
@@ -119,13 +141,12 @@ export function CategoriesTab({
         {byCategory.length === 0 && <p className="py-4 text-sm text-muted">No {flow === 'expense' ? 'expenses' : 'income'} in {periodLabel}.</p>}
         {byCategory.map(([id, value], i) => {
           const c = categories.get(id)
-          const share = total ? Math.round((value / total) * 100) : 0
           return (
             <button key={id} type="button" className={rowClass} onClick={() => onOpenCategory(id)}>
               <IconTile icon={c?.icon} fill={categoryFill(c)} />
               <span className="min-w-0 flex-1 truncate font-medium">{c?.name ?? 'Unknown'}</span>
               <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: tone, opacity: shade(i < named ? i : SHADES.length) }} aria-hidden />
-              <span className="text-xs text-muted tabular-nums">{share < 1 && value > 0 ? '<1%' : `${share}%`}</span>
+              <span className="text-xs text-muted tabular-nums">{shareLabel(value, total)}</span>
               <span className="font-bold tabular-nums">{formatMoney(value, currency)}</span>
               <ChevronRight className="size-[18px] shrink-0 text-muted" aria-hidden />
             </button>

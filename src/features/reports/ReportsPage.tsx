@@ -21,7 +21,7 @@ const oneOf = <T extends string>(value: string | null, options: readonly T[], fa
 /**
  * Three views of the same money, one question each: how much there is (Balance), where it went
  * (Categories) and how each month compares (Months). They drill into each other: a month of the
- * balance opens Months, a month there opens its categories, a category opens its transactions.
+ * balance opens Months, a month there opens its categories, a category opens its transactions under the ring.
  * The view lives in the URL, so going back from a transaction returns to the same place.
  */
 export function ReportsPage() {
@@ -55,7 +55,9 @@ export function ReportsPage() {
     [setParams],
   )
   const month = (d: Date) => format(d, 'yyyy-MM')
-  const openCategory = useCallback((id: string) => update({ category: id }, true), [update])
+  /** Opening a category is a drill-down; switching to another one while it is open is not. */
+  const openCategory = useCallback((id: string) => update({ category: id }, categoryId === undefined), [update, categoryId])
+  const closeCategory = useCallback(() => navigate(-1), [navigate])
 
   return (
     <Screen title="Reports">
@@ -86,7 +88,7 @@ export function ReportsPage() {
           onCursor={(d) => update({ at: month(d) })}
           categoryId={categoryId}
           onOpenCategory={openCategory}
-          onCloseCategory={() => navigate(-1)}
+          onCloseCategory={closeCategory}
         />
       )}
       {tab === 'months' && (
