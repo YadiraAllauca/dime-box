@@ -1,4 +1,4 @@
-import { accountBalance, balanceAfter, balanceHistory, balances, overdrawAfter, filterTransactions, budgetProgress, incomeUse, monthlySeries, monthPeriod, pendingBudgetAlerts, spentByCategory, splitBalances, totals } from './ledger'
+import { accountBalance, balanceAfter, balanceHistory, categoryHistory, balances, overdrawAfter, filterTransactions, budgetProgress, incomeUse, monthlySeries, monthPeriod, monthShares, pendingBudgetAlerts, spentByCategory, splitBalances, totals } from './ledger'
 import type { Account, Budget, Transaction } from './types'
 
 const acc = (id: string, initial = 0): Account => ({
@@ -222,5 +222,41 @@ describe('balanceHistory', () => {
 
   it('does not depend on the order of the transactions', () => {
     expect(balanceHistory([acc('a')], [...history].reverse(), [at(0, 31), at(1, 10)])).toEqual([50_000, 30_000])
+  })
+})
+
+describe('categoryHistory', () => {
+  const at = (m: number, d = 10) => new Date(2026, m, d).getTime()
+  const spent = [
+    tx({ type: 'expense', amount: 100, accountId: 'a', categoryId: 'food', date: at(3) }),
+    tx({ type: 'expense', amount: 50, accountId: 'a', categoryId: 'food', date: at(5, 1) }),
+    tx({ type: 'expense', amount: 25, accountId: 'a', categoryId: 'food', date: at(5, 30) }),
+    tx({ type: 'expense', amount: 999, accountId: 'a', categoryId: 'bus', date: at(5) }),
+    tx({ type: 'income', amount: 999, accountId: 'a', categoryId: 'food', date: at(5) }),
+    tx({ type: 'expense', amount: 999, accountId: 'a', categoryId: 'food', date: at(2) }),
+  ]
+
+  it('adds up one category per month, oldest first, ending this month', () => {
+    expect(categoryHistory(spent, 'food', 3, at(5, 15))).toEqual([
+      { key: '2026-04', label: 'Apr', spent: 100 },
+      { key: '2026-05', label: 'May', spent: 0 },
+      { key: '2026-06', label: 'Jun', spent: 75 },
+    ])
+  })
+})
+
+describe('monthShares', () => {
+  it('measures spending and what is left against the income', () => {
+    expect(monthShares({ income: 1_000, expense: 250 })).toEqual({ income: 1, spent: 0.25, left: 0.75, over: false })
+  })
+
+  it('flags spending above the income and shows how far past it went', () => {
+    expect(monthShares({ income: 1_000, expense: 1_500 })).toEqual({ income: 1, spent: 1, left: 0.5, over: true })
+    expect(monthShares({ income: 1_000, expense: 9_000 }).left).toBe(1)
+  })
+
+  it('works without income', () => {
+    expect(monthShares({ income: 0, expense: 0 })).toEqual({ income: 0, spent: 0, left: 0, over: false })
+    expect(monthShares({ income: 0, expense: 300 })).toEqual({ income: 0, spent: 1, left: 1, over: true })
   })
 })

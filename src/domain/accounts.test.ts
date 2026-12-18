@@ -1,4 +1,4 @@
-import { canBeNegative, needsBalanceCheck, oldestAccount, sortAccountsByName, startingBalanceFor } from './accounts'
+import { canBeNegative, needsBalanceCheck, oldestAccount, sortAccountsByName, startingBalanceFor, walletSplit } from './accounts'
 
 const acc = (name: string, createdAt: number) => ({ name, createdAt })
 
@@ -40,5 +40,24 @@ describe('negative balances', () => {
     expect(startingBalanceFor({ initialBalance: 0 }, -1_200, 3_000)).toBe(4_200)
     expect(startingBalanceFor({ initialBalance: 5_000 }, -1_200, 0)).toBe(6_200)
     expect(startingBalanceFor({ initialBalance: 5_000 }, 2_000, 1_999)).toBe(4_999)
+  })
+})
+
+describe('walletSplit', () => {
+  const accounts = [
+    { id: 'bank', kind: 'bank' },
+    { id: 'cash', kind: 'cash' },
+    { id: 'fund', kind: 'savings' },
+    { id: 'visa', kind: 'card' },
+    { id: 'lent', kind: 'loan' },
+  ] as const
+  const balances = new Map([['bank', 324_000], ['cash', 18_000], ['fund', 150_000], ['visa', -42_000], ['lent', 20_000]])
+
+  it('groups balances by purpose and takes what is owed off what the user has', () => {
+    expect(walletSplit(accounts, balances, 65_000)).toEqual({ toSpend: 342_000, saved: 150_000, lent: 20_000, owed: 107_000, have: 512_000, yours: 405_000 })
+  })
+
+  it('counts a card in the user\'s favour as money to spend', () => {
+    expect(walletSplit([{ id: 'visa', kind: 'card' }], new Map([['visa', 5_000]]), 0)).toMatchObject({ toSpend: 5_000, owed: 0, yours: 5_000 })
   })
 })

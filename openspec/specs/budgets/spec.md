@@ -60,3 +60,10 @@ Tapping a budget SHALL open its detail. The detail SHALL show its progress, let 
 - **WHEN** the user taps the Groceries budget
 - **THEN** the grocery expenses of this month are listed, newest first
 
+
+### Requirement: Limit against past spending
+When adding a monthly category budget, once a category is picked the form SHALL show what that category took in each of the last six months as bars, with the limit being entered drawn across them, and say how many of the finished months went above it. Tapping a month SHALL set the limit to what that month cost, and two buttons SHALL lower and raise it by 10.00.
+
+#### Scenario: Months above the limit
+- **WHEN** Groceries took $280, $355, $310, $420 and $330 in the five finished months and the limit is $350
+- **THEN** the form says 2 of 5 months were over and those two bars are highlighted

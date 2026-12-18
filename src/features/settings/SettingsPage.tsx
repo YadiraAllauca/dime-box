@@ -1,4 +1,4 @@
-import { Bell, ChevronLeft, ChevronRight, Coins, CreditCard, Download, Eye, EyeOff, FileSpreadsheet, KeyRound, Mail, Repeat, Sparkles, Tags, Pencil, Upload, WalletCards, Wand2, Zap, type LucideIcon } from 'lucide-react'
+import { Bell, ChevronLeft, ChevronRight, Coins, CreditCard, Download, Eye, EyeOff, FileSpreadsheet, KeyRound, Mail, Repeat, Sparkles, Tags, Pencil, ShieldCheck, Upload, WalletCards, Wand2, Zap, type LucideIcon } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { format } from 'date-fns'
 import { Link } from 'react-router'
@@ -13,9 +13,9 @@ import { fallbackAccount } from '@/features/capture/autoDecision'
 import { NotificationCaptureSettings } from '@/features/capture/NotificationCaptureSettings'
 
 const MODELS = [
-  { value: 'claude-opus-5-5', label: 'Claude Opus 5.5 (best accuracy)' },
-  { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (balanced)' },
-  { value: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 (cheapest, fastest)' },
+  { value: 'claude-opus-5-5', label: 'Opus 5.5 · most accurate' },
+  { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5 · balanced' },
+  { value: 'claude-haiku-5-5', label: 'Haiku 5.5 · fastest' },
 ]
 
 const CURRENCIES = ['USD', 'EUR', 'PEN', 'MXN', 'COP', 'ARS', 'CLP', 'BRL', 'GBP']
@@ -47,13 +47,12 @@ function Tile({ Icon, tone = 'bg-chip' }: { Icon: LucideIcon; tone?: string }) {
 }
 
 /** One setting: icon and label on the left, its control on the right. `wide` gives the control more of the row. */
-function Row({ Icon, tone, label, hint, htmlFor, wide, children }: { Icon: LucideIcon; tone?: string; label: string; hint?: string; htmlFor: string; wide?: boolean; children: ReactNode }) {
+function Row({ Icon, tone, label, htmlFor, wide, children }: { Icon: LucideIcon; tone?: string; label: string; htmlFor: string; wide?: boolean; children: ReactNode }) {
   return (
     <div className={rowClass}>
       <Tile Icon={Icon} tone={tone} />
       <label htmlFor={htmlFor} className="min-w-0 flex-1">
         {label}
-        {hint && <span className="block text-xs font-normal text-muted">{hint}</span>}
       </label>
       <div className={wide ? 'w-[48%] shrink-0' : 'shrink-0'}>{children}</div>
     </div>
@@ -180,21 +179,15 @@ export function SettingsPage() {
         </Group>
 
         <div>
-          <Group title="Budget alerts">
-            <Row Icon={Bell} tone="bg-accent-soft" label="Notify me on this phone" htmlFor="set-notify">
+          <Group title="Notifications">
+            <Row Icon={Bell} tone="bg-accent-soft" label="Budget alerts" htmlFor="set-notify">
               <Switch id="set-notify" checked={s.budgetNotifications} onChange={(on) => void toggleBudgetNotifications(on)} />
             </Row>
+            <Row Icon={CreditCard} tone="bg-accent-soft" label="Card payments" htmlFor="set-card-reminders">
+              <Switch id="set-card-reminders" checked={s.cardReminders} onChange={(on) => void toggleCardReminders(on)} />
+            </Row>
           </Group>
-          <p className="mt-2 px-1 text-sm text-muted">The app always shows an alert at 80% and when a budget goes over. This also sends a phone notification.</p>
-          <div className="mt-4">
-            <Group title="Credit cards">
-              <Row Icon={CreditCard} tone="bg-accent-soft" label="Remind me to pay" htmlFor="set-card-reminders">
-                <Switch id="set-card-reminders" checked={s.cardReminders} onChange={(on) => void toggleCardReminders(on)} />
-              </Row>
-            </Group>
-            <p className="mt-2 px-1 text-sm text-muted">In the Android app: a notification when a card's statement closes, 3 days before it is due and on the due date. Home always shows cards that are due soon.</p>
-          </div>
-          {notifyMsg && <p role="alert" className="mt-1 px-1 text-sm font-medium text-loss">{notifyMsg}</p>}
+          {notifyMsg && <p role="alert" className="mt-2 px-1 text-sm font-medium text-loss">{notifyMsg}</p>}
         </div>
 
         <div>
@@ -232,29 +225,30 @@ export function SettingsPage() {
                 ))}
               </select>
             </Row>
-            <Row Icon={Wand2} tone="bg-gain-tint" label="Classify new captures automatically" htmlFor="set-classify">
+            <Row Icon={Wand2} tone="bg-gain-tint" label="Auto-classify captures" htmlFor="set-classify">
               <Switch id="set-classify" checked={s.aiAutoClassify} onChange={(on) => setSetting('aiAutoClassify', on)} />
             </Row>
-            <Row Icon={Zap} tone="bg-gain-tint" label="Save captured transactions automatically" hint="When Claude is confident. Unclear ones wait in the inbox, and you can undo for 7 days." htmlFor="set-autosave">
+            <Row Icon={Zap} tone="bg-gain-tint" label="Auto-save captures" htmlFor="set-autosave">
               <Switch id="set-autosave" checked={s.autoSaveCaptures} onChange={(on) => setSetting('autoSaveCaptures', on)} />
             </Row>
-            <Row Icon={WalletCards} tone="bg-gain-tint" label="Default account for captures" hint="Used when the message doesn't say which card or account was used." htmlFor="set-account" wide>
+            <Row Icon={WalletCards} tone="bg-gain-tint" label="Capture account" htmlFor="set-account" wide>
               <select id="set-account" className={inlineSelect} value={s.captureAccountId} onChange={(e) => setSetting('captureAccountId', e.target.value)}>
-                <option value="">Automatic: {fallbackAccount(accounts)?.name ?? 'none'}</option>
+                <option value="">Auto: {fallbackAccount(accounts)?.name ?? 'none'}</option>
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>{a.name}</option>
                 ))}
               </select>
             </Row>
           </Group>
-          <p className="mt-2 px-1 text-sm text-muted">The key is stored only on this phone and never included in backups. Captured text and your category names are sent to Claude to classify them.</p>
+          <p className="mt-2 flex items-center gap-1.5 px-1 text-[13px] text-muted">
+            <ShieldCheck className="size-4 shrink-0" aria-hidden /> Key stays on this phone. Captures and category names go to Claude.
+          </p>
         </div>
 
         <div>
           <Group title="E-mail capture">
             <ActionRow Icon={Mail} tone="bg-gain-tint" label="Bank e-mails" to="/settings/email" />
           </Group>
-          <p className="mt-2 px-1 text-sm text-muted">Record movements from the e-mails your banks send you. Works with several Gmail accounts.</p>
         </div>
 
         <NotificationCaptureSettings />
@@ -277,9 +271,6 @@ export function SettingsPage() {
             }}
           />
           {status && <output className="mt-2 block px-1 text-sm font-medium">{status}</output>}
-          <p className="mt-2 px-1 text-sm text-muted">
-            Your data lives only on this phone. Export a backup to keep it safe or to move it to another phone, then restore it there.
-          </p>
         </div>
       </div>
     </div>

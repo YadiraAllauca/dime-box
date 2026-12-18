@@ -1,6 +1,6 @@
 import { clsx } from 'clsx'
 import { format } from 'date-fns'
-import { Sparkles, Target } from 'lucide-react'
+import { Check, Flag, PiggyBank, Sparkles, Target, type LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useCategoryMap } from '@/db/hooks'
 import { deleteGoal } from '@/db/repo'
@@ -25,10 +25,11 @@ export function PlanView({ adding, setAdding }: { adding: boolean; setAdding: (v
   const { baseCurrency } = useSettings()
   const { goals, accounts, picture, forecasts } = usePlanInputs()
 
+  const months = picture.months === 0 ? undefined : picture.months === 1 ? format(picture.from!, 'MMM yyyy') : `${format(picture.from!, 'MMM')}–${format(picture.to!, 'MMM')} avg`
+
   return (
     <>
-      {/* Two steps that build on each other: what you want and what you can put aside. The limits live in Budgets. */}
-      <Step n={1} title="Your goals" note="What you're saving for, and when you get there at today's pace.">
+      <PlanSection id="goals" title="Goals" Icon={Target}>
         {adding && <GoalForm currency={baseCurrency} onDone={() => setAdding(false)} />}
         {goals?.length === 0 && !adding && (
           <StartCard
@@ -42,17 +43,16 @@ export function PlanView({ adding, setAdding }: { adding: boolean; setAdding: (v
             key={goal.id}
             goal={goal}
             forecast={forecast}
-            left={picture.left}
             accountName={accounts.find((a) => a.id === goal.accountId)?.name}
             shared={Boolean(goal.accountId) && (goals ?? []).some((g) => g.id !== goal.id && g.accountId === goal.accountId)}
             currency={baseCurrency}
           />
         ))}
-      </Step>
+      </PlanSection>
 
-      <Step n={2} title="What you can save" note="Income minus spending, on average. This is what can go toward your goals each month.">
+      <PlanSection id="month" title="Left each month" Icon={PiggyBank} tag={months}>
         <MonthCard picture={picture} currency={baseCurrency} />
-      </Step>
+      </PlanSection>
 
       <Link to="/budgets#plan" className="mt-5 flex items-center justify-center gap-2 rounded-full bg-ink px-5 py-3.5 font-semibold text-white">
         <Sparkles className="size-5 text-accent" aria-hidden /> Set limits with Claude
@@ -61,20 +61,16 @@ export function PlanView({ adding, setAdding }: { adding: boolean; setAdding: (v
   )
 }
 
-/** A numbered step: the numbers are real, each step uses the one before it. */
-function Step({ n, title, note, children }: { n: number; title: string; note: string; children: ReactNode }) {
+/** A titled block: an icon and a title, with an optional short tag on the right. */
+export function PlanSection({ id, title, Icon, tag, children }: { id: string; title: string; Icon: LucideIcon; tag?: string; children: ReactNode }) {
   return (
-    <section className="mt-7 first:mt-0" aria-labelledby={`step-${n}`}>
-      <div className="flex items-start gap-3">
-        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-ink text-sm font-bold text-white" aria-hidden>
-          {n}
-        </span>
-        <div>
-          <h2 id={`step-${n}`} className="text-lg leading-7 font-semibold">{title}</h2>
-          <p className="text-sm text-muted">{note}</p>
-        </div>
+    <section className="mt-6 first:mt-0" aria-labelledby={`plan-${id}`}>
+      <div className="flex items-center gap-2 px-0.5">
+        <Icon className="size-5" aria-hidden />
+        <h2 id={`plan-${id}`} className="text-lg font-bold">{title}</h2>
+        {tag && <span className="ml-auto text-[13px] font-semibold text-muted">{tag}</span>}
       </div>
-      <div className="mt-3 space-y-3">{children}</div>
+      <div className="mt-2.5 space-y-2.5">{children}</div>
     </section>
   )
 }
@@ -94,71 +90,62 @@ function MonthCard({ picture: p, currency }: { picture: MonthlyPicture; currency
   const max = top[0]?.average ?? 1
   return (
     <section className="rounded-card bg-surface p-5" aria-label="Your month">
-      <p className="text-sm text-muted">Left each month, on average</p>
       <BigAmount minor={p.left} currency={currency} className={clsx('block text-[40px] leading-tight', p.left < 0 && 'text-loss')} />
-      {/* Spending (pink) eats into income; the green rest is what's left. */}
-      <div className="mt-4 flex h-4 overflow-hidden rounded-full stripes-gain" aria-hidden>
-        <div className="h-full rounded-full bg-accent" style={{ width: `${spentShare * 100}%` }} />
-      </div>
-      <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
+      <dl className="mt-4 flex justify-between gap-3">
         <div>
-          <dt className="text-muted">Income</dt>
-          <dd className="font-bold tabular-nums">{formatMoney(p.income, currency)}</dd>
+          <dt className="text-[13px] font-semibold text-muted">Income</dt>
+          <dd className="text-[17px] font-bold tabular-nums">{formatMoney(p.income, currency)}</dd>
         </div>
-        <div>
-          <dt className="text-muted">Spending</dt>
-          <dd className="font-bold tabular-nums">{formatMoney(p.spending, currency)}</dd>
+        <div className="text-right">
+          <dt className="text-[13px] font-semibold text-muted">Spending</dt>
+          <dd className="text-[17px] font-bold tabular-nums">{formatMoney(p.spending, currency)}</dd>
         </div>
       </dl>
-      {p.debtPayments > 0 && <p className="mt-2 text-sm text-muted">Spending includes {formatMoney(p.debtPayments, currency)} of debt payments.</p>}
+      {/* Spending (pink) eats into income; the green rest is what's left. */}
+      <div className="mt-2 flex h-3.5 overflow-hidden rounded-full stripes-gain" aria-hidden>
+        <div className="h-full rounded-full bg-accent" style={{ width: `${spentShare * 100}%` }} />
+      </div>
+      {p.debtPayments > 0 && <p className="mt-1.5 text-right text-[13px] text-muted">incl. {formatMoney(p.debtPayments, currency)} debt</p>}
 
       {top.length > 0 && (
-        <>
-          <h3 className="mt-5 text-sm font-semibold">Where it goes</h3>
-          <ul className="mt-2 space-y-3">
-            {top.map(({ categoryId, average }) => {
-              const c = categories.get(categoryId)
-              return (
-                <li key={categoryId} className="flex items-center gap-3">
-                  <IconTile icon={c?.icon} fill={categoryFill(c)} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex justify-between gap-2 text-sm">
-                      <span className="truncate font-medium">{c?.name ?? 'Deleted category'}</span>
-                      <span className="font-semibold tabular-nums">{formatMoney(average, currency)}</span>
-                    </div>
-                    <div className="mt-1.5 h-2 overflow-hidden rounded-full stripes" aria-hidden>
-                      <div className="h-full rounded-full bg-accent" style={{ width: `${(average / max) * 100}%` }} />
-                    </div>
+        <ul className="mt-4 space-y-3 border-t border-line pt-4" aria-label="Where it goes">
+          {top.map(({ categoryId, average }) => {
+            const c = categories.get(categoryId)
+            return (
+              <li key={categoryId} className="flex items-center gap-3">
+                <IconTile icon={c?.icon} fill={categoryFill(c)} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex justify-between gap-2 text-[15px]">
+                    <span className="truncate font-semibold">{c?.name ?? 'Deleted category'}</span>
+                    <span className="font-bold tabular-nums">{formatMoney(average, currency)}</span>
                   </div>
-                </li>
-              )
-            })}
-          </ul>
-        </>
+                  <div className="mt-1.5 h-2 overflow-hidden rounded-full stripes" aria-hidden>
+                    <div className="h-full rounded-full bg-accent" style={{ width: `${(average / max) * 100}%` }} />
+                  </div>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
       )}
-      <p className="mt-4 text-xs text-muted">
-        Average of {p.months === 1 ? format(p.from!, 'MMMM yyyy') : `${format(p.from!, 'MMM')} to ${format(p.to!, 'MMM yyyy')}`}. Transfers don't count.
-      </p>
     </section>
   )
 }
 
-function forecastText(goal: Goal, f: GoalForecast, left: number, currency: string): { text: string; tone: 'gain' | 'loss' | 'muted' } {
-  if (f.reached) return { text: 'Reached. The target is saved.', tone: 'gain' }
-  const eta = f.eta ? format(f.eta, 'MMMM yyyy') : undefined
+/** The short arrival label for a goal, plus a note only when the target date is at risk. */
+function arrival(goal: Goal, f: GoalForecast, currency: string): { label: string; tone: 'gain' | 'loss' | 'ink'; note?: string } {
+  if (f.reached) return { label: 'Reached', tone: 'gain' }
+  const eta = f.eta ? format(f.eta, 'MMM yyyy') : undefined
   if (goal.targetDate !== undefined && f.neededPerMonth !== undefined) {
-    const by = format(goal.targetDate, 'MMMM yyyy')
-    if (f.onTrack) return { text: `On track for ${by}: it needs ${formatMoney(f.neededPerMonth, currency)} a month and ${formatMoney(left, currency)} is left.`, tone: 'gain' }
-    return {
-      text: `Needs ${formatMoney(f.neededPerMonth, currency)} a month to make ${by}. ${eta ? `At this pace: ${eta}.` : 'Nothing is left each month right now.'}`,
-      tone: 'loss',
-    }
+    const by = format(goal.targetDate, 'MMM yyyy')
+    if (f.onTrack) return { label: by, tone: 'gain' }
+    return { label: eta ?? 'Out of reach', tone: 'loss', note: `Needs ${formatMoney(f.neededPerMonth, currency)} a month for ${by}.` }
   }
-  if (eta) return { text: `At this pace you get there in ${eta}.`, tone: 'muted' }
-  return { text: "Can't be reached at this pace: spending is at or above income.", tone: 'loss' }
+  if (eta) return { label: eta, tone: 'ink' }
+  return { label: 'Out of reach', tone: 'loss' }
 }
 
-function GoalCard(props: { goal: Goal; forecast: GoalForecast; left: number; accountName: string | undefined; shared: boolean; currency: string }) {
+function GoalCard(props: { goal: Goal; forecast: GoalForecast; accountName: string | undefined; shared: boolean; currency: string }) {
   const { goal, forecast: f, currency } = props
   const [editing, setEditing] = useState(false)
   if (editing) {
@@ -173,21 +160,31 @@ function GoalCard(props: { goal: Goal; forecast: GoalForecast; left: number; acc
       />
     )
   }
-  const { text, tone } = forecastText(goal, f, props.left, currency)
+  const { label, tone, note } = arrival(goal, f, currency)
+  const Mark = f.reached ? Check : Flag
   return (
-    <button type="button" onClick={() => setEditing(true)} className="block w-full rounded-card bg-surface p-4 text-left" aria-label={`${goal.name}, edit goal`}>
-      <div className="flex items-baseline justify-between gap-3">
-        <p className="truncate font-semibold">{goal.name}</p>
-        <p className="shrink-0 text-sm font-semibold tabular-nums">{Math.round(f.progress * 100)}%</p>
+    <button
+      type="button"
+      onClick={() => setEditing(true)}
+      className="block w-full rounded-card bg-surface p-[18px] text-left"
+      aria-label={`${goal.name}${props.accountName ? `, in ${props.accountName}` : ''}, edit goal`}
+    >
+      <div className="flex items-baseline justify-between gap-3 text-lg font-bold">
+        <p className="truncate">{goal.name}</p>
+        <p className="shrink-0 tabular-nums">{Math.round(f.progress * 100)}%</p>
       </div>
-      <p className="text-sm text-muted">
-        {formatMoney(f.saved, currency)} of {formatMoney(goal.target, currency)}
-        {props.accountName ? ` in ${props.accountName}` : ''}
-      </p>
-      <div className="mt-3 h-3 overflow-hidden rounded-full stripes" aria-hidden>
+      <div className="my-2.5 h-3 overflow-hidden rounded-full stripes" aria-hidden>
         <div className="h-full rounded-full bg-gain" style={{ width: `${f.progress * 100}%` }} />
       </div>
-      <p className={clsx('mt-2 text-sm font-medium', tone === 'gain' && 'text-gain-ink', tone === 'loss' && 'text-loss', tone === 'muted' && 'text-ink')}>{text}</p>
+      <div className="flex items-center justify-between gap-3 text-[15px]">
+        <p className="truncate text-muted tabular-nums">
+          <span className="font-bold text-ink">{formatMoney(f.saved, currency)}</span> / {formatMoney(goal.target, currency)}
+        </p>
+        <p className={clsx('flex shrink-0 items-center gap-1.5 font-bold', tone === 'gain' && 'text-gain-ink', tone === 'loss' && 'text-loss')}>
+          <Mark className="size-4" aria-hidden /> {label}
+        </p>
+      </div>
+      {note && <p className="mt-1 text-sm font-medium text-loss">{note}</p>}
       {!goal.accountId && <p className="mt-1 text-sm text-muted">Link the account where you keep this money to track what's saved.</p>}
       {props.shared && <p className="mt-1 text-sm text-muted">Another goal uses the same account; each counts its whole balance.</p>}
     </button>

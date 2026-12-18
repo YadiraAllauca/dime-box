@@ -1,25 +1,27 @@
 import { clsx } from 'clsx'
 import { format } from 'date-fns'
-import { CalendarRange, ChevronRight, CircleAlert, Plus, Repeat, TriangleAlert, X } from 'lucide-react'
+import { Archive, CalendarRange, CircleAlert, Plus, Repeat, TriangleAlert, X } from 'lucide-react'
 import { Link, useLocation, useSearchParams } from 'react-router'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useBudgets, useCategoryMap } from '@/db/hooks'
 import { saveBudget } from '@/db/repo'
 import { useSettings } from '@/db/settings'
 import type { BudgetProgress } from '@/domain/ledger'
-import { formatMoney, parseAmount } from '@/domain/money'
+import { amountInput, formatMoney, parseAmount } from '@/domain/money'
 import type { Budget } from '@/domain/types'
 import { CategoryPicker } from '@/features/transactions/CategoryPicker'
 import { categoryFill } from '@/ui/categoryColors'
-import { BigAmount, IconButton, IconTile, Screen, Segmented } from '@/ui/primitives'
+import { IconButton, IconTile, Screen, Segmented } from '@/ui/primitives'
 import { AiPlanSection } from '@/features/goals/AiPlanSection'
-import { PlanView } from '@/features/goals/PlanPage'
+import { PlanSection, PlanView } from '@/features/goals/PlanPage'
 import { StartCard } from '@/ui/StartCard'
 import { AmountField, FormActions, FormCard, FormError, FormGroup, FormSummary } from '@/ui/form'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '@/db/db'
 import { splitTempBudgets } from '@/domain/tempBudgets'
-import { STATUS_LABEL } from './statusLabels'
+import { BudgetMeter } from './BudgetMeter'
+import { LimitHistory } from './LimitHistory'
+import { budgetPercent, STATUS_LABEL } from './statusLabels'
 import { TempBudgetCard } from './TempBudgetCard'
 import { TempBudgetForm } from './TempBudgetForm'
 import { useBudgetProgress, useTempBudgetProgress } from './useBudgetProgress'
@@ -124,26 +126,23 @@ function BudgetsView({ adding, setAdding }: { adding: AddFlow; setAdding: (v: Ad
       )}
 
       {showSummary && (
-        <section className="mb-4 rounded-card bg-accent-soft p-5" aria-label="This month">
-          <p className="text-sm text-ink/70">{monthLabel} budgets</p>
-          <BigAmount minor={limit - spent} currency={baseCurrency} className="block text-[36px] leading-tight" muted="text-ink/45" />
-          <p className="text-sm text-ink/70">
-            {limit - spent >= 0 ? 'left' : 'over'} of {formatMoney(limit, baseCurrency)}, {formatMoney(spent, baseCurrency)} spent
-          </p>
-          <div className="mt-4 h-3 overflow-hidden rounded-full bg-surface/70" aria-hidden>
-            <div className={clsx('h-full rounded-full', spent > limit ? 'bg-loss' : 'bg-accent-ink')} style={{ width: `${Math.min(100, limit ? (spent / limit) * 100 : 0)}%` }} />
+        <section className="mb-6 rounded-card bg-accent-soft p-[18px]" aria-label="This month">
+          <div className="mb-2.5 flex items-baseline justify-between gap-3 text-lg font-bold">
+            <p>{monthLabel}</p>
+            <p className="tabular-nums">{budgetPercent(spent, limit)}%</p>
           </div>
+          <BudgetMeter spent={spent} limit={limit} status={spent > limit ? 'over' : 'warning'} currency={baseCurrency} track="bg-surface/70" quiet={spent <= limit} />
           {(over > 0 || warning > 0) && (
-            <p className="mt-3 flex gap-4 text-sm font-semibold">
+            <p className="mt-2 flex gap-4 text-sm font-semibold">
               {over > 0 && <span className="flex items-center gap-1 text-loss"><CircleAlert className="size-4" aria-hidden /> {over} over</span>}
-              {warning > 0 && <span className="flex items-center gap-1 text-accent-ink"><TriangleAlert className="size-4" aria-hidden /> {warning} almost there</span>}
+              {warning > 0 && <span className="flex items-center gap-1 text-accent-ink"><TriangleAlert className="size-4" aria-hidden /> {warning} close</span>}
             </p>
           )}
         </section>
       )}
 
       {rows.length > 0 && (
-        <Section title="By category">
+        <PlanSection id="category" title="By category" Icon={Repeat}>
           {rows.map((p) => (
             <BudgetCard
               key={p.budget.id}
@@ -154,39 +153,29 @@ function BudgetsView({ adding, setAdding }: { adding: AddFlow; setAdding: (v: Ad
               currency={baseCurrency}
             />
           ))}
-        </Section>
+        </PlanSection>
       )}
 
       {temp.current.length > 0 && (
-        <Section title="Temporary">
+        <PlanSection id="temp" title="Temporary" Icon={CalendarRange}>
           {temp.current.map((p) => (
             <TempBudgetCard key={p.budget.id} progress={p} currency={baseCurrency} now={now} />
           ))}
-        </Section>
+        </PlanSection>
       )}
 
       {temp.finished.length > 0 && (
-        <Section title="Finished" note="Temporary budgets that have ended. Kept as a record; they can't take new expenses.">
+        <PlanSection id="finished" title="Finished" Icon={Archive}>
           {temp.finished.map((p) => (
             <TempBudgetCard key={p.budget.id} progress={p} currency={baseCurrency} now={now} />
           ))}
-        </Section>
+        </PlanSection>
       )}
 
       <div ref={planRef} id="plan" className="mt-7 scroll-mt-4">
         <AiPlanSection />
       </div>
     </>
-  )
-}
-
-function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
-  return (
-    <section className="mt-7">
-      <h2 className="text-lg font-semibold">{title}</h2>
-      {note && <p className="mt-0.5 text-sm text-muted">{note}</p>}
-      <div className="mt-3 space-y-3">{children}</div>
-    </section>
   )
 }
 
@@ -220,33 +209,19 @@ function KindChooser({ title, onPick }: { title: string; onPick: (kind: 'categor
 
 function BudgetCard({ progress: p, name, fill, icon, currency }: { progress: BudgetProgress; name: string; fill: string; icon: string | undefined; currency: string }) {
   const status = STATUS_LABEL[p.status]
-  const StatusIcon = status.icon
+  // The second line only appears when there is something to say: a status to act on, or a yearly period.
+  const sub = p.status !== 'ok' ? <span className={clsx('font-semibold', status.className)}>{status.label}</span> : p.budget.period === 'yearly' ? 'This year' : undefined
   return (
-    <Link to={`/budgets/${p.budget.id}`} className={clsx('block rounded-card bg-surface p-4', p.status === 'over' && 'ring-2 ring-loss/40')}>
-      <div className="flex items-center gap-4">
+    <Link to={`/budgets/${p.budget.id}`} className={clsx('block rounded-card bg-surface p-[18px]', p.status === 'over' && 'ring-2 ring-loss/40')}>
+      <div className="mb-3 flex items-center gap-3">
         <IconTile icon={icon} fill={fill} />
         <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold">{name}</p>
-          <p className="text-sm text-muted">
-            {formatMoney(p.spent, currency)} of {formatMoney(p.budget.limit, currency)} {p.budget.period === 'monthly' ? 'this month' : 'this year'}
-          </p>
+          <p className="truncate text-lg leading-6 font-bold">{name}</p>
+          {sub && <p className="truncate text-sm text-muted">{sub}</p>}
         </div>
-        <ChevronRight className="size-5 text-muted" aria-hidden />
+        <p className="shrink-0 text-lg font-bold tabular-nums">{budgetPercent(p.spent, p.budget.limit)}%</p>
       </div>
-      <div className="mt-3 h-3 overflow-hidden rounded-full stripes" aria-hidden>
-        <div
-          className={clsx('h-full rounded-full', p.status === 'over' ? 'bg-loss' : p.status === 'warning' ? 'bg-accent-ink' : 'bg-gain')}
-          style={{ width: `${Math.min(100, p.ratio * 100)}%` }}
-        />
-      </div>
-      <div className="mt-2 flex items-center justify-between text-sm font-semibold">
-        <span className={clsx(p.remaining < 0 && 'text-loss')}>
-          {p.remaining >= 0 ? `${formatMoney(p.remaining, currency)} left` : `${formatMoney(-p.remaining, currency)} over`}
-        </span>
-        <span className={clsx('flex items-center gap-1', status.className)}>
-          <StatusIcon className="size-4" aria-hidden /> {status.label}
-        </span>
-      </div>
+      <BudgetMeter spent={p.spent} limit={p.budget.limit} status={p.status} currency={currency} />
     </Link>
   )
 }
@@ -277,6 +252,11 @@ function BudgetForm({ budgeted, onDone, currency }: { budgeted: ReadonlySet<stri
     <FormCard title="New category budget">
       <AmountField label="You can spend" value={limit} onChange={setLimit} currency={currency} />
       <CategoryPicker kind="expense" value={categoryId} onChange={setCategoryId} excludeIds={budgeted} onCard />
+      {categoryId && period === 'monthly' && (
+        <FormGroup title="Last 6 months">
+          <LimitHistory categoryId={categoryId} limit={value} onLimit={(minor) => setLimit(amountInput(minor))} currency={currency} />
+        </FormGroup>
+      )}
       <FormGroup title="Starts again">
         <Segmented label="Starts again" value={period} options={PERIODS} onChange={setPeriod} />
         {value > 0 && <FormSummary>You'll get an alert at {formatMoney(Math.round(value * 0.8), currency)} (80%) and when you go over.</FormSummary>}

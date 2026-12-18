@@ -1,17 +1,17 @@
 import { clsx } from 'clsx'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Lock } from 'lucide-react'
+import { CalendarRange, Lock, Pencil, X } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { db } from '@/db/db'
 import { deleteTempBudget } from '@/db/repo'
 import { useSettings } from '@/db/settings'
-import { formatMoney } from '@/domain/money'
 import { formatRange, isFinished, isUpcoming, tempBudgetProgress } from '@/domain/tempBudgets'
 import type { TempBudget } from '@/domain/types'
 import { TransactionList } from '@/features/transactions/TransactionList'
-import { Button, Card, Screen } from '@/ui/primitives'
-import { STATUS_LABEL } from './statusLabels'
+import { Button, Card, IconButton, Screen } from '@/ui/primitives'
+import { BudgetMeter } from './BudgetMeter'
+import { budgetPercent, STATUS_LABEL } from './statusLabels'
 import { TempBudgetForm } from './TempBudgetForm'
 
 /** `/budgets/temp/:id`: progress and linked expenses. Editable while running or upcoming, read-only once finished. */
@@ -36,7 +36,6 @@ function TempBudgetDetail({ budget }: { budget: TempBudget }) {
   const finished = isFinished(budget, now)
   const p = tempBudgetProgress(budget, txs ?? [])
   const status = STATUS_LABEL[p.status]
-  const StatusIcon = status.icon
 
   async function remove() {
     if (!confirm(`Remove the ${budget.name} budget? Its expenses stay.`)) return
@@ -45,43 +44,35 @@ function TempBudgetDetail({ budget }: { budget: TempBudget }) {
   }
 
   return (
-    <Screen back title={budget.name}>
-      <Card className="space-y-3">
-        <div className="flex items-center gap-4">
+    <Screen
+      back
+      title={budget.name}
+      action={
+        finished ? (
+          <span className="flex items-center gap-1 rounded-full bg-surface px-3 py-2 text-sm font-semibold text-muted">
+            <Lock className="size-4" aria-hidden /> Read-only
+          </span>
+        ) : (
+          <IconButton label={editing ? 'Close' : 'Edit budget'} onClick={() => setEditing((e) => !e)}>
+            {editing ? <X className="size-5" /> : <Pencil className="size-5" />}
+          </IconButton>
+        )
+      }
+    >
+      <Card className="p-[18px]">
+        <div className="mb-3 flex items-center gap-3">
+          <span className="grid size-12 shrink-0 place-items-center rounded-tile bg-accent-soft text-ink">
+            <CalendarRange className="size-6" aria-hidden strokeWidth={2.25} />
+          </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate font-semibold">{budget.name}</p>
-            <p className="text-sm text-muted">
-              {finished ? 'Ended' : isUpcoming(budget, now) ? 'Starts' : 'Running'} · {formatRange(budget)}
+            <p className="truncate text-lg leading-6 font-bold">{formatRange(budget)}</p>
+            <p className="truncate text-sm text-muted">
+              {!finished && p.status !== 'ok' ? <span className={clsx('font-semibold', status.className)}>{status.label}</span> : finished ? 'Ended' : isUpcoming(budget, now) ? 'Starts' : 'Running'}
             </p>
           </div>
-          {finished ? (
-            <span className="flex items-center gap-1 rounded-full bg-chip px-3 py-1.5 text-sm font-semibold text-muted">
-              <Lock className="size-4" aria-hidden /> Read-only
-            </span>
-          ) : (
-            <Button variant="ghost" onClick={() => setEditing((e) => !e)}>{editing ? 'Close' : 'Edit'}</Button>
-          )}
+          <p className="shrink-0 text-lg font-bold tabular-nums">{budgetPercent(p.spent, budget.limit)}%</p>
         </div>
-        <p className="text-sm">
-          {formatMoney(p.spent, baseCurrency)} of {formatMoney(budget.limit, baseCurrency)}
-        </p>
-        <div className="h-3 overflow-hidden rounded-full stripes" aria-hidden>
-          <div
-            className={clsx('h-full rounded-full', p.status === 'over' ? 'bg-loss' : p.status === 'warning' ? 'bg-accent-ink' : 'bg-gain')}
-            style={{ width: `${Math.min(100, p.ratio * 100)}%` }}
-          />
-        </div>
-        <div className="flex items-center justify-between text-sm font-semibold">
-          <span className={clsx(p.remaining < 0 && 'text-loss')}>
-            {p.remaining >= 0 ? `${formatMoney(p.remaining, baseCurrency)} ${finished ? 'under' : 'left'}` : `${formatMoney(-p.remaining, baseCurrency)} over`}
-          </span>
-          <span className={clsx('flex items-center gap-1', status.className)}>
-            <StatusIcon className="size-4" aria-hidden /> {status.label}
-          </span>
-        </div>
-        {finished && (
-          <p className="text-sm text-muted">This budget has ended. It stays here as a record; no more expenses can go in it.</p>
-        )}
+        <BudgetMeter spent={p.spent} limit={budget.limit} status={p.status} currency={baseCurrency} leftWord={finished ? 'under' : 'left'} quiet={finished} />
       </Card>
 
       {editing && !finished && (

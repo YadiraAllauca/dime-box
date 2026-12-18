@@ -85,18 +85,18 @@ export function NotificationCaptureSettings() {
           <span className="min-w-0 flex-1">
             Notification access
             <span className="block text-xs font-normal text-muted">
-              {!status ? 'Checking…' : !status.granted ? 'Not allowed yet' : status.connected ? 'Allowed and listening' : 'Allowed, but the listener is not running'}
+              {!status ? 'Checking…' : !status.granted ? 'Not allowed yet' : status.connected ? 'Listening' : 'Allowed, not running'}
             </span>
           </span>
           <button type="button" className={pill} onClick={() => void openNotificationAccess()}>
-            {status?.granted ? 'Manage' : 'Allow notification access'}
+            {status?.granted ? 'Manage' : 'Allow'}
           </button>
         </div>
         <div className={row}>
           <span className="min-w-0 flex-1">
             Apps to read
             <span className="block text-xs font-normal text-muted">
-              {count === 0 ? 'None chosen: nothing is captured' : `${count} ${count === 1 ? 'app' : 'apps'}. Everything else is ignored on the phone.`}
+              {count === 0 ? 'None chosen' : `${count} ${count === 1 ? 'app' : 'apps'}`}
             </span>
           </span>
           <button type="button" className={pill} aria-expanded={picking} onClick={() => setPicking((v) => !v)}>
@@ -131,17 +131,14 @@ export function NotificationCaptureSettings() {
           </div>
         )}
         <label className={row}>
-          <span className="min-w-0 flex-1">
-            Pause capture
-            <span className="block text-xs font-normal text-muted">Keeps your chosen apps, reads nothing.</span>
-          </span>
+          <span className="min-w-0 flex-1">Pause capture</span>
           <input type="checkbox" className="size-5 accent-ink" checked={status?.paused ?? false} onChange={(e) => void pause(e.target.checked)} />
         </label>
         {status && !status.batteryUnrestricted && (
           <div className={row}>
             <span className="min-w-0 flex-1">
               Battery optimization
-              <span className="block text-xs font-normal text-muted">Your phone may stop the listener to save battery. Set Dime Box to "Don't optimize".</span>
+              <span className="block text-xs font-normal text-muted">Set Dime Box to "Don't optimize"</span>
             </span>
             <button type="button" className={pill} onClick={() => void openBatterySettings()}>
               Open
@@ -150,9 +147,7 @@ export function NotificationCaptureSettings() {
         )}
       </div>
       {error && <p className="mt-2 px-1 text-sm text-loss">{error}</p>}
-      <p className="mt-2 px-1 text-sm text-muted">
-        Notifications are read on this phone. One-time codes and messages without an amount are dropped before anything is stored; the rest goes through the same rules as other captures.
-      </p>
+      <p className="mt-2 px-1 text-[13px] text-muted">Read on this phone. Codes and messages without an amount are dropped.</p>
     </section>
   )
 }

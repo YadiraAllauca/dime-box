@@ -11,9 +11,11 @@ import { amountInput, formatMoney, parseAmount } from '@/domain/money'
 import type { Budget } from '@/domain/types'
 import { TransactionList } from '@/features/transactions/TransactionList'
 import { categoryFill } from '@/ui/categoryColors'
-import { Button, Card, IconTile, Screen, Segmented } from '@/ui/primitives'
+import { Card, IconButton, IconTile, Screen, Segmented } from '@/ui/primitives'
 import { AmountField, FormActions, FormCard, FormError, FormGroup, FormSummary } from '@/ui/form'
-import { STATUS_LABEL } from './statusLabels'
+import { Pencil, X } from 'lucide-react'
+import { BudgetMeter } from './BudgetMeter'
+import { budgetPercent, STATUS_LABEL } from './statusLabels'
 
 /** `/budgets/:id`: progress, edit, and the expenses behind the budget. */
 export function BudgetDetailPage() {
@@ -37,7 +39,6 @@ function BudgetDetail({ budget }: { budget: Budget }) {
 
   const p = budgetProgress(budget, txs, now)
   const status = STATUS_LABEL[p.status]
-  const StatusIcon = status.icon
   const period = budget.period === 'monthly' ? monthPeriod(now) : yearPeriod(now)
   const shown = useMemo(
     () => txs.filter((t) => t.type === 'expense' && t.categoryId === budget.categoryId && (scope === 'all' || inPeriod(t, period))),
@@ -45,33 +46,25 @@ function BudgetDetail({ budget }: { budget: Budget }) {
   )
 
   return (
-    <Screen back title={name}>
-      <Card className="space-y-3">
-        <div className="flex items-center gap-4">
+    <Screen
+      back
+      title={name}
+      action={
+        <IconButton label={editing ? 'Close' : 'Edit budget'} onClick={() => setEditing((e) => !e)}>
+          {editing ? <X className="size-5" /> : <Pencil className="size-5" />}
+        </IconButton>
+      }
+    >
+      <Card className="p-[18px]">
+        <div className="mb-3 flex items-center gap-3">
           <IconTile icon={category?.icon} fill={categoryFill(category)} />
           <div className="min-w-0 flex-1">
-            <p className="truncate font-semibold">{name}</p>
-            <p className="text-sm text-muted">{budget.period === 'monthly' ? 'Monthly budget' : 'Yearly budget'}</p>
+            <p className="truncate text-lg leading-6 font-bold">{budget.period === 'monthly' ? 'This month' : 'This year'}</p>
+            {p.status !== 'ok' && <p className={clsx('truncate text-sm font-semibold', status.className)}>{status.label}</p>}
           </div>
-          <Button variant="ghost" onClick={() => setEditing((e) => !e)}>{editing ? 'Close' : 'Edit'}</Button>
+          <p className="shrink-0 text-lg font-bold tabular-nums">{budgetPercent(p.spent, budget.limit)}%</p>
         </div>
-        <p className="text-sm">
-          {formatMoney(p.spent, baseCurrency)} of {formatMoney(budget.limit, baseCurrency)} {budget.period === 'monthly' ? 'this month' : 'this year'}
-        </p>
-        <div className="h-3 overflow-hidden rounded-full stripes" aria-hidden>
-          <div
-            className={clsx('h-full rounded-full', p.status === 'over' ? 'bg-loss' : p.status === 'warning' ? 'bg-accent-ink' : 'bg-gain')}
-            style={{ width: `${Math.min(100, p.ratio * 100)}%` }}
-          />
-        </div>
-        <div className="flex items-center justify-between text-sm font-semibold">
-          <span className={clsx(p.remaining < 0 && 'text-loss')}>
-            {p.remaining >= 0 ? `${formatMoney(p.remaining, baseCurrency)} left` : `${formatMoney(-p.remaining, baseCurrency)} over`}
-          </span>
-          <span className={clsx('flex items-center gap-1', status.className)}>
-            <StatusIcon className="size-4" aria-hidden /> {status.label}
-          </span>
-        </div>
+        <BudgetMeter spent={p.spent} limit={budget.limit} status={p.status} currency={baseCurrency} />
       </Card>
 
       {editing && (

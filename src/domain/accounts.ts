@@ -29,3 +29,34 @@ export function needsBalanceCheck(account: Pick<Account, 'kind'>, balance: Minor
 export function startingBalanceFor(account: Pick<Account, 'initialBalance'>, currentBalance: Minor, realBalance: Minor): Minor {
   return account.initialBalance + (realBalance - currentBalance)
 }
+
+export interface WalletSplit {
+  /** Cash, bank and wallet balances, plus any card that is in the user's favour. */
+  toSpend: Minor
+  saved: Minor
+  /** Money lent to others that hasn't come back yet. */
+  lent: Minor
+  /** What the cards owe plus the open debts, as a positive amount. */
+  owed: Minor
+  /** Everything the user has: to spend, saved and lent. */
+  have: Minor
+  /** What is left after paying everything owed. */
+  yours: Minor
+}
+
+/** The wallet by purpose: what can be spent, what is saved, what was lent and what is owed. */
+export function walletSplit(accounts: readonly Pick<Account, 'id' | 'kind'>[], byAccount: ReadonlyMap<string, Minor>, debts: Minor): WalletSplit {
+  let toSpend = 0
+  let saved = 0
+  let lent = 0
+  let owed = debts
+  for (const a of accounts) {
+    const v = byAccount.get(a.id) ?? 0
+    if (a.kind === 'loan') lent += v
+    else if (a.kind === 'savings') saved += v
+    else if (a.kind === 'card' && v < 0) owed -= v
+    else toSpend += v
+  }
+  const have = toSpend + saved + lent
+  return { toSpend, saved, lent, owed, have, yours: have - owed }
+}

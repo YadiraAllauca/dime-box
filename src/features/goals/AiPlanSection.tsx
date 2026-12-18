@@ -1,6 +1,6 @@
 import { clsx } from 'clsx'
 import { addMonths, format } from 'date-fns'
-import { Check, Loader2, Sparkles } from 'lucide-react'
+import { Check, Flag, Lightbulb, Loader2, Repeat, ShieldCheck, Sparkles, Target, TrendingDown } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useBudgets, useCategories, useCategoryMap } from '@/db/hooks'
@@ -119,7 +119,9 @@ export function AiPlanSection() {
             <span className="text-accent">Sort first</span>
           </Link>
         )}
-        <p className="mt-3 text-xs text-white/55">Sends totals only. No movements, payees or accounts.</p>
+        <p className="mt-3 flex items-center gap-1.5 text-[13px] text-white/60">
+          <ShieldCheck className="size-4 shrink-0" aria-hidden /> Sends totals only. No movements, payees or accounts.
+        </p>
       </div>
 
       {error && (
@@ -132,27 +134,30 @@ export function AiPlanSection() {
       {plan && (
         <div className="mt-4 space-y-4">
           <div className="rounded-card bg-accent-soft p-5">
-            <p className="text-sm text-ink/70">Plan for {format(new Date(`${plan.month}-01T12:00`), 'MMMM yyyy')}</p>
+            <p className="text-lg font-bold">{format(new Date(`${plan.month}-01T12:00`), 'MMMM yyyy')}</p>
             <p className="mt-1 text-[15px] leading-relaxed">{plan.summary}</p>
           </div>
 
           {plan.budgets.length > 0 && (
             <div className="rounded-card bg-surface p-2">
-              <h3 className="px-3 pt-3 font-semibold">Monthly limits</h3>
+              <h3 className="flex items-center gap-2 px-3 pt-3 text-lg font-bold">
+                <Repeat className="size-5" aria-hidden /> Monthly limits
+              </h3>
               <ul>
                 {plan.budgets.map((b) => {
                   const c = categoryMap.get(b.categoryId)
                   const now = currentBudget.get(b.categoryId)
                   const spent = average.get(b.categoryId)
                   const was = now ?? spent
-                  const frees = b.action === 'trim' && spent !== undefined && b.limit < spent ? spent - b.limit : 0
+                  const saves = b.action ? (b.action === 'trim' && spent !== undefined && b.limit < spent ? spent - b.limit : 0) : was !== undefined && b.limit < was ? was - b.limit : 0
+                  const facts = [spent !== undefined && `Avg ${formatMoney(spent, settings.baseCurrency)}`, now !== undefined && `Now ${formatMoney(now, settings.baseCurrency)}`].filter(Boolean).join(' · ')
                   const on = !unselected.has(b.categoryId)
                   return (
                     <li key={b.categoryId}>
                       <label className="flex items-start gap-3 rounded-tile p-3">
                         <input
                           type="checkbox"
-                          className="mt-3 size-5 shrink-0 accent-ink"
+                          className="mt-3.5 size-5 shrink-0 accent-ink"
                           checked={on}
                           onChange={() => {
                             const next = new Set(unselected)
@@ -164,32 +169,26 @@ export function AiPlanSection() {
                         />
                         <IconTile icon={c?.icon} fill={categoryFill(c)} />
                         <span className="min-w-0 flex-1">
-                          <span className="flex justify-between gap-2">
+                          <span className="flex items-baseline justify-between gap-2 text-[15px]">
                             <span className="flex min-w-0 items-center gap-2">
-                              <span className="truncate font-medium">{c?.name ?? 'Category'}</span>
+                              <span className="truncate font-semibold">{c?.name ?? 'Category'}</span>
                               {b.action && (
                                 <span className={clsx('shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold', b.action === 'trim' ? 'bg-gain-soft text-gain-ink' : 'bg-ink/5 text-muted')}>
                                   {b.action === 'trim' ? 'Trim' : 'Keep'}
                                 </span>
                               )}
                             </span>
-                            <span className="shrink-0 font-bold tabular-nums">{formatMoney(b.limit, settings.baseCurrency)}</span>
+                            <span className="shrink-0 text-[17px] font-bold tabular-nums">{formatMoney(b.limit, settings.baseCurrency)}</span>
                           </span>
-                          {b.action ? (
-                            <span className={clsx('block text-sm tabular-nums', frees > 0 ? 'text-gain-ink' : 'text-muted')}>
-                              {spent !== undefined ? `You spend ${formatMoney(spent, settings.baseCurrency)} a month` : 'No spending in these months'}
-                              {frees > 0 ? `, frees ${formatMoney(frees, settings.baseCurrency)}` : b.action === 'keep' && spent !== undefined ? ', covers a normal month' : ''}
-                              {now !== undefined ? `. Budget now ${formatMoney(now, settings.baseCurrency)}` : ''}
-                            </span>
-                          ) : (
-                            was !== undefined && (
-                              <span className={clsx('block text-sm tabular-nums', b.limit < was ? 'text-gain-ink' : 'text-muted')}>
-                                {now !== undefined ? 'Budget now' : 'You spend'} {formatMoney(was, settings.baseCurrency)}
-                                {b.limit < was ? `, ${formatMoney(was - b.limit, settings.baseCurrency)} less` : ''}
+                          <span className="flex justify-between gap-2 text-sm tabular-nums">
+                            <span className="truncate text-muted">{facts}</span>
+                            {saves > 0 && (
+                              <span className="flex shrink-0 items-center gap-1 font-bold text-gain-ink">
+                                <TrendingDown className="size-4" aria-hidden /> {formatMoney(saves, settings.baseCurrency)}
                               </span>
-                            )
-                          )}
-                          <span className="block text-sm text-muted">{b.reason}</span>
+                            )}
+                          </span>
+                          <span className="mt-0.5 block text-sm text-muted">{b.reason}</span>
                         </span>
                       </label>
                     </li>
@@ -213,13 +212,18 @@ export function AiPlanSection() {
 
           {plan.goals.length > 0 && (
             <div className="rounded-card bg-surface p-5">
-              <h3 className="font-semibold">Toward your goals</h3>
-              <ol className="mt-2 space-y-2">
+              <h3 className="flex items-center gap-2 text-lg font-bold">
+                <Target className="size-5" aria-hidden /> Goals
+              </h3>
+              <ol className="mt-3 space-y-2.5">
                 {plan.goals.map((g) => (
-                  <li key={g.goalId} className="flex justify-between gap-3 text-sm">
-                    <span className="min-w-0 truncate font-medium">{goalNames.get(g.goalId) ?? 'Goal'}</span>
-                    <span className="shrink-0 tabular-nums text-muted">
-                      {formatMoney(g.monthly, settings.baseCurrency)} a month, by {format(new Date(`${g.month}-01T12:00`), 'MMM yyyy')}
+                  <li key={g.goalId} className="flex items-center justify-between gap-3 text-[15px]">
+                    <span className="min-w-0 truncate font-semibold">{goalNames.get(g.goalId) ?? 'Goal'}</span>
+                    <span className="flex shrink-0 items-center gap-3 tabular-nums">
+                      <span className="font-bold">{formatMoney(g.monthly, settings.baseCurrency)}/mo</span>
+                      <span className="flex items-center gap-1 text-muted">
+                        <Flag className="size-4" aria-hidden /> {format(new Date(`${g.month}-01T12:00`), 'MMM yyyy')}
+                      </span>
                     </span>
                   </li>
                 ))}
@@ -229,8 +233,10 @@ export function AiPlanSection() {
 
           {plan.tips.length > 0 && (
             <div className="rounded-card bg-surface p-5">
-              <h3 className="font-semibold">Worth trying</h3>
-              <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm">
+              <h3 className="flex items-center gap-2 text-lg font-bold">
+                <Lightbulb className="size-5" aria-hidden /> Worth trying
+              </h3>
+              <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[15px]">
                 {plan.tips.map((t) => (
                   <li key={t}>{t}</li>
                 ))}

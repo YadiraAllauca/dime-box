@@ -1,7 +1,7 @@
 import { clsx } from 'clsx'
 import { format } from 'date-fns'
-import { ArrowDownLeft, ArrowUpRight, ChevronRight, CreditCard, Eye, EyeOff, Inbox, Search, X } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { ChevronRight, CreditCard, Eye, EyeOff, Inbox, Search, SlidersHorizontal, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useBalances, useCaptures, useCategoryMap, useTransactions } from '@/db/hooks'
 import { setSetting, useSettings } from '@/db/settings'
@@ -9,8 +9,11 @@ import { cardsDueSoon, dueText } from '@/domain/cards'
 import { payCardPath } from '@/features/accounts/useCardReminders'
 import { filterTransactions, monthPeriod, totals } from '@/domain/ledger'
 import { formatMoney } from '@/domain/money'
+import { activeFilterCount, applyTxFilter, NO_FILTER } from '@/domain/txFilter'
+import { FilterSheet } from '@/features/transactions/FilterSheet'
 import { TransactionList, TypeChips, type TypeFilter } from '@/features/transactions/TransactionList'
 import { BigAmount, Empty, inputClass } from '@/ui/primitives'
+import { MonthGauges } from './MonthGauges'
 
 export function HomePage() {
   const settings = useSettings()
@@ -27,11 +30,17 @@ export function HomePage() {
     setSearching((s) => !s)
     setQuery('')
     setFilter('all')
+    setFilters(NO_FILTER)
   }
+  /** Date, category, account and amount filters, and the sort order; picked in the filter sheet. */
+  const [filters, setFilters] = useState(NO_FILTER)
+  const [filtering, setFiltering] = useState(false)
+  const filterCount = activeFilterCount(filters)
   const categories = useCategoryMap()
   const pending = useCaptures(['pending', 'suggested', 'failed'])
-  const shown = useMemo(() => filterTransactions(all, { type: filter, query }, (id) => categories.get(id)?.name), [all, filter, query, categories])
   const [now] = useState(() => Date.now())
+  const matching = useMemo(() => filterTransactions(all, { type: filter, query }, (id) => categories.get(id)?.name), [all, filter, query, categories])
+  const shown = useMemo(() => applyTxFilter(matching, filters, now), [matching, filters, now])
   const cardsDue = useMemo(() => cardsDueSoon(accounts, all, now), [accounts, all, now])
   const m = totals(monthTxs)
   const currency = settings.baseCurrency
@@ -79,10 +88,8 @@ export function HomePage() {
         )}
       </div>
 
-      <Link to="/reports" aria-label={`${format(month.start, 'MMMM')} report`} className="mt-2.5 grid grid-cols-2 gap-2.5">
-        <MonthTile label="Income" amount={formatMoney(m.income, currency)} icon={<ArrowDownLeft className="size-[18px]" />} tone="bg-gain-soft" />
-        <MonthTile label="Expenses" amount={formatMoney(m.expense, currency)} icon={<ArrowUpRight className="size-[18px]" />} tone="bg-accent" />
-      </Link>
+      {/* The month summary goes away with the balances: its gauges would give the month away even without amounts. */}
+      {!hidden && <MonthGauges totals={m} currency={currency} month={format(month.start, 'MMMM')} />}
       {lent !== 0 && (
         <Link to="/loans" className="mt-2.5 flex items-center gap-3 rounded-tile bg-surface py-3 pr-3 pl-5">
           <span className="flex-1 text-[15px] text-muted">Lent</span>
@@ -140,21 +147,51 @@ export function HomePage() {
           </div>
           {searching && (
             <div id="tx-search" className="mt-3 space-y-3">
-              <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted" />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search payee, note or category"
-                  aria-label="Search transactions"
-                  className={`${inputClass} pl-12`}
-                />
+              <div className="flex gap-2">
+                <div className="relative min-w-0 flex-1">
+                  <Search className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted" />
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Search payee, note or category"
+                    aria-label="Search transactions"
+                    className={`${inputClass} pl-12`}
+                  />
+                </div>
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-label={filterCount > 0 ? `Filters, ${filterCount} on` : 'Filters'}
+                  onClick={() => setFiltering(true)}
+                  className={clsx('relative grid size-13 shrink-0 place-items-center rounded-tile', filterCount > 0 ? 'bg-ink text-white' : 'border border-line bg-surface')}
+                >
+                  <SlidersHorizontal className="size-5" />
+                  {filterCount > 0 && (
+                    <span className="absolute -top-1 -right-1 grid min-w-5 place-items-center rounded-full bg-accent px-1 text-[11px] font-bold text-ink">{filterCount}</span>
+                  )}
+                </button>
               </div>
               <TypeChips value={filter} onChange={setFilter} />
             </div>
           )}
-          <TransactionList key={`${filter}:${query}`} txs={shown} empty="Try another search or filter." />
+          <TransactionList
+            key={`${filter}:${query}:${JSON.stringify(filters)}`}
+            txs={shown}
+            unordered={filters.sort === 'highest' || filters.sort === 'lowest'}
+            empty="Try another search or filter."
+          />
+          <FilterSheet
+            open={filtering}
+            onClose={() => setFiltering(false)}
+            value={filters}
+            onApply={(f) => {
+              setFilters(f)
+              setFiltering(false)
+            }}
+            txs={matching}
+            currency={currency}
+          />
         </>
       )}
     </div>
@@ -186,19 +223,5 @@ function BalanceSplitBar({ available, savings, shares }: { available: string; sa
 }
 
 /** One figure of the month summary, as a tile. */
-function MonthTile({ label, amount, icon, tone }: { label: string; amount: string; icon: ReactNode; tone: string }) {
-  return (
-    <span className="flex items-center gap-3 rounded-tile bg-surface p-3.5">
-      <span className={`grid size-10 shrink-0 place-items-center rounded-full ${tone}`} aria-hidden>
-        {icon}
-      </span>
-      <span className="min-w-0">
-        <span className="block text-[13px] text-muted">{label}</span>
-        <span className="block truncate font-bold tabular-nums">{amount}</span>
-      </span>
-    </span>
-  )
-}
-
 /** Shown in place of an amount while balances are hidden. */
 const MASK = '••••'

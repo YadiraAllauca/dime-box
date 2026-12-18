@@ -1,4 +1,5 @@
 import {
+  addMonths,
   eachMonthOfInterval,
   endOfMonth,
   endOfYear,
@@ -174,6 +175,32 @@ export function incomeUse(t: Pick<Totals, 'income' | 'expense'>): IncomeUse | un
   return { spent, kept: Math.max(0, 100 - spent) }
 }
 
+export interface MonthShares {
+  /** 1 when there is income, 0 without. */
+  income: number
+  /** Part of the income that was spent, capped at 1. */
+  spent: number
+  /** Part of the income that is left; when `over`, how far past the income the spending went, capped at 1. */
+  left: number
+  /** More was spent than earned. */
+  over: boolean
+}
+
+/** A period as shares of its income, each 0..1, for gauges that all use the income as their full mark. */
+export function monthShares(t: Pick<Totals, 'income' | 'expense'>): MonthShares {
+  if (t.income <= 0) {
+    const spent = t.expense > 0 ? 1 : 0
+    return { income: 0, spent, left: spent, over: t.expense > 0 }
+  }
+  const over = t.expense > t.income
+  return {
+    income: 1,
+    spent: Math.min(1, t.expense / t.income),
+    left: Math.min(1, Math.abs(t.income - t.expense) / t.income),
+    over,
+  }
+}
+
 export function spentByCategory(txs: readonly Transaction[], p: Period, type: 'income' | 'expense' = 'expense'): Map<string, Minor> {
   const map = new Map<string, Minor>()
   for (const t of txs) {
@@ -269,4 +296,20 @@ export function pendingBudgetAlerts(
     alerts.push({ key: levelKey, level: p.status, progress: p })
   }
   return { alerts, keys }
+}
+
+/**
+ * What one category took in each of the last `months` months, oldest first, ending with the
+ * month of `now`. Used to pick a budget limit against what was really spent.
+ */
+export function categoryHistory(txs: readonly Transaction[], categoryId: string, months: number, now: Date | number): Array<{ key: string; label: string; spent: Minor }> {
+  const first = startOfMonth(addMonths(now, 1 - months))
+  const buckets = eachMonthOfInterval({ start: first, end: now }).map((m) => ({ key: format(m, 'yyyy-MM'), label: format(m, 'MMM'), spent: 0 }))
+  const byKey = new Map(buckets.map((b) => [b.key, b]))
+  for (const t of txs) {
+    if (t.type !== 'expense' || t.categoryId !== categoryId) continue
+    const b = byKey.get(format(t.date, 'yyyy-MM'))
+    if (b) b.spent += t.amount
+  }
+  return buckets
 }

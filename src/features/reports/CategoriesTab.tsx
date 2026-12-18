@@ -9,8 +9,8 @@ import { formatMoney } from '@/domain/money'
 import { TransactionList } from '@/features/transactions/TransactionList'
 import { categoryFill } from '@/ui/categoryColors'
 import { IconButton, IconTile } from '@/ui/primitives'
-import { HalfDonut } from './HalfDonut'
-import { FlowPill, heroClass, rowClass, Stepper, type Flow } from './parts'
+import { Donut } from './Donut'
+import { FlowPill, rowClass, Stepper, type Flow } from './parts'
 
 export type Scope = 'month' | 'year'
 
@@ -20,10 +20,12 @@ export type Scope = 'month' | 'year'
  * the arc that groups the small categories.
  */
 const SHADES = [1, 0.72, 0.5, 0.34, 0.2] as const
+/** Smallest part of the ring an arc can take and still be seen and tapped. */
+const MIN_ARC = 0.055
 const shade = (i: number) => SHADES[Math.min(i, SHADES.length - 1)]!
 
 /**
- * Where the money of one month or year went (or came from): the total, a half ring split by
+ * Where the money of one month or year went (or came from): the total, a ring split by
  * category and the full list. A category opens the transactions behind its amount.
  */
 export function CategoriesTab({
@@ -57,7 +59,7 @@ export function CategoriesTab({
   const tone = flow === 'expense' ? 'var(--color-accent-ink)' : 'var(--color-gain)'
   const arcs = useMemo(
     () =>
-      donutSlices(byCategory, SHADES.length).map((s, i) => {
+      donutSlices(byCategory, SHADES.length, MIN_ARC).map((s, i) => {
         const id = s.id
         return { key: id ?? 'other', arc: s.arc, color: tone, opacity: id ? shade(i) : shade(SHADES.length), onSelect: id ? () => onOpenCategory(id) : undefined }
       }),
@@ -90,18 +92,16 @@ export function CategoriesTab({
   return (
     <>
       <section className="mt-3 rounded-card bg-surface p-5" aria-label={flow === 'expense' ? 'Expenses' : 'Income'}>
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className={heroClass}>{formatMoney(total, currency)}</p>
-            <p className="text-sm text-muted">{periodLabel}</p>
-          </div>
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm text-muted">{periodLabel}</p>
           <FlowPill flow={flow} onChange={onFlow} />
         </div>
-        {arcs.length > 0 && (
-          <div className="mt-5 px-1">
-            <HalfDonut arcs={arcs} />
-          </div>
-        )}
+        <div className="mt-3">
+          <Donut arcs={arcs}>
+            <span className="text-sm text-muted">{flow === 'expense' ? 'Expenses' : 'Income'}</span>
+            <span className="text-[26px] leading-tight font-bold tabular-nums">{formatMoney(total, currency)}</span>
+          </Donut>
+        </div>
       </section>
 
       <section className="mt-3 rounded-card bg-surface px-5 pt-4 pb-2">

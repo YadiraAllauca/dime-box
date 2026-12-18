@@ -47,3 +47,14 @@ Tapping an account SHALL open its detail. The detail SHALL show the balance and 
 - **WHEN** the user taps the Visa account
 - **THEN** its expenses, income and transfers are listed, and "Edit" opens the account form
 
+
+### Requirement: Wallet by purpose
+The wallet screen SHALL lead with everything the user has: money to spend, saved and lent. What they owe (card balances below zero and open debts) SHALL be shown apart and MUST NOT be subtracted from that amount. Under it, three gauges SHALL show money to spend, money saved and money owed, each measured against everything they have. Accounts SHALL be listed by purpose, each group with its subtotal: to spend (cash, bank, wallet and other accounts), saved (savings accounts), owed (cards and a row that opens the debts) and lent (a row that opens the loans).
+
+#### Scenario: Owing on a card
+- **WHEN** the user has $3,420 to spend, $1,500 saved, $200 lent, a card that owes $420 and $650 of open debts
+- **THEN** the wallet shows $5,120 as what they have and $1,070 as owed
+
+#### Scenario: Hide balances in the wallet
+- **WHEN** the user taps the eye on the wallet card
+- **THEN** the gauges are removed, every amount on the screen is replaced by dots, and Home hides its balances too

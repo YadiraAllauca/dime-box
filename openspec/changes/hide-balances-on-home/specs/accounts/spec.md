@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Hide balances on Home
-Home SHALL offer a control to hide and show the balance amounts (total, Available and Savings). While hidden, the amounts SHALL be replaced by a mask. The choice SHALL be remembered on the device and SHALL NOT be included in backups. Transaction amounts are not affected.
+Home SHALL offer a control to hide and show the balance amounts (total, Available and Savings) and the month summary (Income, Expenses and Left). While hidden, the balance amounts SHALL be replaced by a mask and the month summary SHALL NOT be shown. The choice SHALL be remembered on the device and SHALL NOT be included in backups. Transaction amounts are not affected.
 
 #### Scenario: Hide
 - **WHEN** the user taps the eye next to "Total balance"

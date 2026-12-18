@@ -46,8 +46,17 @@ const PAGE = 40
  * Transactions grouped by day, newest first (input order is kept within the list).
  * Only the first rows are drawn; more are added as the user scrolls (infinite scroll),
  * so a long history doesn't slow the screen down. Give it a `key` to start over when the filter changes.
+ * `unordered` is for a list that isn't in date order: each row keeps its place under its own date, without day totals.
  */
-export function TransactionList({ txs, empty = 'Try another filter or add a transaction.' }: { txs: readonly Transaction[]; empty?: string }) {
+export function TransactionList({
+  txs,
+  empty = 'Try another filter or add a transaction.',
+  unordered = false,
+}: {
+  txs: readonly Transaction[]
+  empty?: string
+  unordered?: boolean
+}) {
   const { baseCurrency } = useSettings()
   const categories = useCategoryMap()
   const accounts = useAccounts(true, true)
@@ -76,7 +85,7 @@ export function TransactionList({ txs, empty = 'Try another filter or add a tran
   }, [hasMore])
 
   // Group the whole list first, so a day's total doesn't depend on how many rows are drawn.
-  const days = useMemo(() => groupByDay(txs), [txs])
+  const days = useMemo(() => groupByDay(txs, unordered), [txs, unordered])
   const groups = useMemo(() => {
     const out: Array<{ day: number; net: number; hasNet: boolean; items: Transaction[] }> = []
     let left = shown
@@ -92,10 +101,10 @@ export function TransactionList({ txs, empty = 'Try another filter or add a tran
   return (
     <>
       {groups.map(({ day, net, hasNet, items }) => (
-        <section key={day} className="mt-4">
+        <section key={`${day}:${items[0]?.id}`} className="mt-4">
           <div className="flex items-baseline justify-between gap-3 px-4 text-sm font-medium text-muted">
             <h2>{dayLabel(day)}</h2>
-            {hasNet && <span className="tabular-nums">{formatMoney(net, baseCurrency, { sign: true })}</span>}
+            {hasNet && !unordered && <span className="tabular-nums">{formatMoney(net, baseCurrency, { sign: true })}</span>}
           </div>
           <div className="mt-1 rounded-card bg-surface px-4">
             {items.map((tx) => (

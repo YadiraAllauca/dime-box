@@ -33,7 +33,7 @@ The Months view SHALL show a 12-month bar chart of the selected year for either 
 - **THEN** the Categories view opens for April
 
 ### Requirement: Category breakdown
-The system SHALL list categories for the selected period and flow sorted by amount, each with its amount and share of the period total, and draw the same split as a half ring with at most five arcs (the smallest categories grouped into one). Tapping a category SHALL show its transactions for that period.
+The system SHALL list categories for the selected period and flow sorted by amount, each with its amount and share of the period total, and draw the same split as a ring with the period total in its centre and at most five arcs (the smallest categories grouped into one). Tapping a category SHALL show its transactions for that period.
 
 #### Scenario: Spending by category
 - **WHEN** a month has $400 of Food and $100 of Transport expenses
