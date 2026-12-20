@@ -31,7 +31,7 @@ export const ExtractionSchema = z.object({
   transactions: z
     .array(
       ClassificationSchema.extend({
-        line: z.string().describe('The part of the input this movement comes from, one short line.'),
+        line: z.string().describe('The part of the input this movement comes from, as one short line (under 100 characters): no greetings, disclaimers or footers.'),
       }),
     )
     .describe('Every money movement in the input, in order. Empty if there are none (OTPs, promos, balance-only alerts).'),

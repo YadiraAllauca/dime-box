@@ -86,8 +86,15 @@ interface Env {
 
 const DAY = 86_400_000
 
+const MAX_NOTE = 500
+
+/** The note a capture gives its transaction: the short line when there is one, otherwise the captured text. */
+export function captureNote(item: Pick<CaptureItem, 'text' | 'note'>): string {
+  return (item.note ?? item.text).slice(0, MAX_NOTE)
+}
+
 /** Store a suggestion on a capture, then save / dismiss / flag it per the auto-save rules. */
-async function applySuggestion(id: string, receivedAt: number, text: string, suggestion: CaptureSuggestion, env: Env) {
+async function applySuggestion(id: string, receivedAt: number, note: string, suggestion: CaptureSuggestion, env: Env) {
   await db.captures.update(id, { status: 'suggested', suggestion, error: undefined, needsAccount: undefined })
   if (!env.settings.autoSaveCaptures) return
 
@@ -102,14 +109,14 @@ async function applySuggestion(id: string, receivedAt: number, text: string, sug
     existing,
   })
   if (decision.action === 'save') {
-    const transactionId = await addTransaction({ ...decision.input, note: text.slice(0, 500), source: 'capture' })
+    const transactionId = await addTransaction({ ...decision.input, note, source: 'capture' })
     await db.captures.update(id, { status: 'accepted', transactionId, autoHandled: true })
   } else if (decision.action === 'merge') {
     // The other side of a transfer between own accounts was captured earlier: keep one transaction for both.
     const { transactionId, input } = decision
     const previous = await db.transactions.get(transactionId)
-    const note = [previous?.note, text].filter(Boolean).join('\n').slice(0, 500)
-    await convertToTransfer(transactionId, { accountId: input.accountId, toAccountId: input.toAccountId, amount: input.amount, date: input.date, note })
+    const merged = [previous?.note, note].filter(Boolean).join('\n').slice(0, MAX_NOTE)
+    await convertToTransfer(transactionId, { accountId: input.accountId, toAccountId: input.toAccountId, amount: input.amount, date: input.date, note: merged })
     await db.captures.filter((c) => c.transactionId === transactionId).modify({ autoNote: NOTE_MERGED })
     await db.captures.update(id, { status: 'accepted', transactionId, autoHandled: true, autoNote: NOTE_MERGED })
   } else if (decision.action === 'dismiss') {
@@ -181,22 +188,25 @@ async function runClassification(id: string): Promise<void> {
     const found = await extractTransactions(item.image ? { image: item.image } : { text: item.text, ...(item.sourceApp ? { sender: item.sourceApp } : {}) }, ctx)
     await oneAtATime(async () => {
       if (found.length === 0) {
-        await applySuggestion(id, item.receivedAt, item.text, { isTransaction: false, type: 'expense', amount: 0, confidence: 0.95 }, env)
+        await applySuggestion(id, item.receivedAt, captureNote(item), { isTransaction: false, type: 'expense', amount: 0, confidence: 0.95 }, env)
         return
       }
       // One capture per transaction, in order, so the duplicate guard sees earlier ones.
       // A single text transaction keeps the full original message; otherwise each gets its own line.
+      // An e-mail is kept whole for review, but its transaction only gets the short line as a note.
       const keepText = !item.image && found.length === 1
+      const lineAsNote = item.origin === 'email'
       const missingAccount = item.image ? rowsMissingAccount(found.map((f) => f.suggestion), accounts) : new Set<number>()
       for (const [i, f] of found.entries()) {
         const text = keepText ? item.text : f.line
+        const note = lineAsNote && text !== f.line ? f.line : undefined
         let targetId = id
-        if (i === 0) await db.captures.update(id, { text, image: undefined })
+        if (i === 0) await db.captures.update(id, { text, image: undefined, note })
         else targetId = await addCapture({ origin: item.origin, text, receivedAt: item.receivedAt, groupId: id, groupIndex: i })
         if (missingAccount.has(i)) {
           await db.captures.update(targetId, { status: 'suggested', suggestion: f.suggestion, error: undefined, needsAccount: true })
         } else {
-          await applySuggestion(targetId, item.receivedAt, text, f.suggestion, env)
+          await applySuggestion(targetId, item.receivedAt, captureNote({ text, note }), f.suggestion, env)
         }
       }
     })
@@ -217,7 +227,7 @@ export async function assignAccount(ids: readonly string[], accountId: string): 
       const item = await db.captures.get(id)
       // Already answered (a second tap, or another screen).
       if (!item?.needsAccount || !item.suggestion) continue
-      await applySuggestion(id, item.receivedAt, item.text, { ...item.suggestion, accountId }, env)
+      await applySuggestion(id, item.receivedAt, captureNote(item), { ...item.suggestion, accountId }, env)
     }
   })
 }
@@ -241,7 +251,7 @@ export interface AcceptCaptureInput {
 export async function acceptCapture(item: CaptureItem, input: AcceptCaptureInput): Promise<string> {
   const transactionId = await addTransaction({
     ...input,
-    note: item.text.slice(0, 500),
+    note: captureNote(item),
     source: 'capture',
   })
   await db.captures.update(item.id, { status: 'accepted', transactionId, autoHandled: false })

@@ -236,6 +236,8 @@ export interface CaptureItem {
   autoHandled?: boolean
   /** Why it was ignored or merged automatically, when that isn't obvious (transfers between own accounts). */
   autoNote?: string
+  /** Note for its transaction when the text is too long to be one (a bank e-mail): the line the movement was read from. */
+  note?: string
   transactionId?: string
 }
 

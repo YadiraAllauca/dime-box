@@ -59,6 +59,20 @@ describe('auto-save pipeline', () => {
     expect(await db.transactions.count()).toBe(0)
   })
 
+  it('keeps a whole e-mail for review but notes only its line on the transaction', async () => {
+    const category = (await db.categories.where('kind').equals('income').first())!
+    const email = 'Dear customer,\nYou received a transfer of $50.00 from John Doe.\nThis is an automated message, please do not reply.\nPrivacy notice: ...'
+    extractTransactions.mockResolvedValueOnce([
+      { line: 'Transfer of $50.00 from John Doe', suggestion: { isTransaction: true, type: 'income', amount: 5_000, payee: 'John Doe', categoryId: category.id, confidence: 0.95 } },
+    ])
+    const id = await ingest({ origin: 'email', text: email, sourceApp: 'alerts@bank.com' })
+    await classifyCapture(id)
+
+    const item = (await db.captures.get(id))!
+    expect(item).toMatchObject({ status: 'accepted', text: email, note: 'Transfer of $50.00 from John Doe' })
+    expect((await db.transactions.get(item.transactionId!))?.note).toBe('Transfer of $50.00 from John Doe')
+  })
+
   it('respects the setting', async () => {
     await setSetting('autoSaveCaptures', false)
     const { id } = await capture({})
